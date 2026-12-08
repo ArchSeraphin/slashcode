@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react'
-import type { Api } from '../../preload'
+import { makeApi, type Api } from '@shared/api'
+import { remoteTransport } from './remote'
 import type {
   AppData,
+  AssistantItem,
   DictationEvent,
   GhStatus,
   Group,
@@ -17,10 +19,13 @@ import type {
 
 declare global {
   interface Window {
-    api: Api
+    api?: Api
   }
 }
-export const api = window.api
+
+/** Shown on another Mac or in a browser: the sessions run on the Mac that serves this page. */
+export const isRemote = !window.api
+export const api: Api = window.api ?? makeApi(remoteTransport(), (file) => file.name)
 
 export type DialogState =
   | { kind: 'settings' }
@@ -73,12 +78,21 @@ export interface UIState {
   balloon: Balloon | null
   focused: boolean
   maximized: boolean
+  dark: boolean // Royale Noir on screen (chosen, or following macOS)
   search: string
   dictation: Dictation | null
 }
 
+export interface AssistantUI {
+  items: AssistantItem[]
+  busy: boolean
+  open: boolean // the balloon is shown
+  unread: boolean // something new arrived while it was closed
+}
+
 export interface State {
   data: AppData | null
+  assistant: AssistantUI
   live: Record<string, LiveSession>
   usage: Usage | null
   github: Record<string, GhStatus> // projectId -> last status fetched this run
@@ -87,6 +101,7 @@ export interface State {
 
 let state: State = {
   data: null,
+  assistant: { items: [], busy: false, open: false, unread: false },
   live: {},
   usage: null,
   github: {},
@@ -102,6 +117,7 @@ let state: State = {
     balloon: null,
     focused: true,
     maximized: false,
+    dark: false,
     search: '',
     dictation: null
   }
@@ -141,8 +157,20 @@ export function updateData(fn: (d: AppData) => AppData): void {
   emit()
 }
 
+/** Data saved by another window (the other Mac, the iPhone, the main process): no save back. */
+export function setData(data: AppData): void {
+  state = { ...state, data }
+  emit()
+}
+
 export function setLive(info: LiveSession): void {
   state = { ...state, live: { ...state.live, [info.id]: info } }
+  emit()
+}
+
+export function setAssistant(patch: Partial<AssistantUI> | ((a: AssistantUI) => Partial<AssistantUI>)): void {
+  const p = typeof patch === 'function' ? patch(state.assistant) : patch
+  state = { ...state, assistant: { ...state.assistant, ...p } }
   emit()
 }
 
@@ -165,16 +193,25 @@ export function dropLive(id: string): void {
 }
 
 export async function init(): Promise<void> {
-  const [data, live, win, usage, github] = await Promise.all([
+  const [data, live, win, usage, github, assistant] = await Promise.all([
     api.loadData(),
     api.listLive(),
     api.winState(),
     api.usage(),
-    api.githubAll()
+    api.githubAll(),
+    api.assistantState()
   ])
   const liveMap: Record<string, LiveSession> = {}
   for (const l of live) liveMap[l.id] = l
-  state = { ...state, data, live: liveMap, usage, github, ui: { ...state.ui, maximized: win.maximized, focused: win.focused } }
+  state = {
+    ...state,
+    data,
+    live: liveMap,
+    usage,
+    github,
+    assistant: { ...state.assistant, ...assistant },
+    ui: { ...state.ui, maximized: win.maximized, focused: win.focused }
+  }
   emit()
   if (!data.projects.length) setUI({ dialog: { kind: 'import', firstRun: true } })
 }
@@ -189,6 +226,13 @@ export function projectById(id: string | null | undefined): Project | undefined 
 
 export function openSessionsOf(projectId: string): SessionRecord[] {
   return (state.data?.sessions ?? []).filter((s) => s.projectId === projectId && s.open)
+}
+
+/** The console palette in use: the chosen one, or the one matching the windows. */
+export function consoleTheme(s: State = state): 'xp' | 'luna' {
+  const t = s.data!.settings.terminalTheme
+  if (t !== 'auto') return t
+  return s.ui.dark ? 'xp' : 'luna'
 }
 
 export function needsAttention(l: LiveSession | undefined): boolean {
@@ -268,7 +312,9 @@ export function newSession(projectId: string, opts: Omit<LaunchOptions, 'project
   })
   pendingLaunches.set(id, { ...opts, projectId, model })
   dropLive(id)
-  openProject(projectId, id)
+  if (!opts.background) openProject(projectId, id)
+  // Started by the assistant: a new tab, but the screen stays as it is.
+  else setUI((ui) => (ui.activeSession[projectId] ? {} : { activeSession: { ...ui.activeSession, [projectId]: id } }))
   return id
 }
 
@@ -279,10 +325,10 @@ function defaultTitle(projectId: string, prompt?: string): string {
 }
 
 /** Restart a closed or interrupted tab in place, resuming its conversation. */
-export function resumeInPlace(sessionId: string): void {
+export function resumeInPlace(sessionId: string, background = false): void {
   const rec = state.data?.sessions.find((s) => s.id === sessionId)
   if (!rec) return
-  newSession(rec.projectId, { resumeId: rec.id, model: rec.model, permission: rec.permission, title: rec.title })
+  newSession(rec.projectId, { resumeId: rec.id, model: rec.model, permission: rec.permission, title: rec.title, background })
 }
 
 export function closeSession(sessionId: string, force = false): void {
@@ -429,13 +475,19 @@ export function commitDictation(send: boolean): void {
   api.dictationCancel()
   setUI({ dictation: null })
   const text = d.text.trim()
-  const live = state.live[d.sessionId]
-  if (text && live && live.status !== 'exited') {
-    api.write(d.sessionId, `\x1b[200~${text}\x1b[201~`)
-    // Claude reads a paste and the Enter that follows it as one chunk if they arrive together.
-    if (send) setTimeout(() => api.write(d.sessionId, '\r'), 120)
-  }
+  if (text) typeInto(d.sessionId, text, send)
   refocus(d.sessionId)
+}
+
+/** Types text into a running session's prompt, then presses Enter when asked to. */
+export function typeInto(sessionId: string, text: string, submit: boolean): boolean {
+  const live = state.live[sessionId]
+  if (!live || live.status === 'exited') return false
+  // Bracketed paste keeps multi-line text in one prompt instead of submitting each line.
+  api.write(sessionId, `\x1b[200~${text}\x1b[201~`)
+  // Claude reads a paste and the Enter that follows it as one chunk if they arrive together.
+  if (submit) setTimeout(() => api.write(sessionId, '\r'), 120)
+  return true
 }
 
 export function onDictationEvent(e: DictationEvent): void {
@@ -570,14 +622,14 @@ export function splitPastedTasks(text: string): string[] {
   return out
 }
 
-export function addTasks(projectId: string, texts: string[]): void {
+export function addTasks(projectId: string, texts: string[]): Task[] {
   const now = Date.now()
   const added: Task[] = texts
     .map((text) => text.trim())
     .filter(Boolean)
     .map((text) => ({ id: uid(), projectId, text, done: false, createdAt: now, doneAt: null }))
-  if (!added.length) return
-  updateData((d) => ({ ...d, tasks: [...d.tasks, ...added] }))
+  if (added.length) updateData((d) => ({ ...d, tasks: [...d.tasks, ...added] }))
+  return added
 }
 
 export function patchTask(id: string, patch: Partial<Task>): void {
@@ -613,11 +665,7 @@ export function removeNote(id: string): void {
 /** Types text into the active session of a project, without pressing Enter. */
 export function sendToActiveSession(projectId: string, text: string): boolean {
   const sid = state.ui.activeSession[projectId]
-  const live = sid ? state.live[sid] : undefined
-  if (!sid || !live || live.status === 'exited') return false
-  // Bracketed paste keeps multi-line text in one prompt instead of submitting each line.
-  api.write(sid, `\x1b[200~${text}\x1b[201~`)
-  return true
+  return Boolean(sid) && typeInto(sid, text, false)
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DICTATION_LANGS, EFFORTS, MODELS, PERMISSIONS, type Appearance, type DiscoveredFolder, type Effort, type ModelId, type PermissionMode } from '@shared/types'
+import { DICTATION_LANGS, EFFORTS, MODELS, PERMISSIONS, type Appearance, type ClientInfo, type DiscoveredFolder, type Effort, type ModelId, type PermissionMode, type RemoteStatus, type TerminalTheme } from '@shared/types'
 import {
   addGroup,
   addProjects,
@@ -116,6 +116,171 @@ function Confirm({ dialog }: { dialog: Extract<DialogState, { kind: 'confirm' }>
   )
 }
 
+/** Reaching this Mac from the iPhone or the other Mac, and showing the SlashCode of another Mac here. */
+function RemoteSection() {
+  const settings = useStore((s) => s.data!.settings)
+  const [status, setStatus] = useState<RemoteStatus | null>(null)
+  const [client, setClient] = useState<ClientInfo | null>(null)
+  const [msg, setMsg] = useState('')
+  const [link, setLink] = useState('')
+  const [connectMsg, setConnectMsg] = useState('')
+  const set = (patch: Partial<typeof settings>) => updateData((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
+
+  useEffect(() => {
+    void api.clientInfo().then(setClient)
+  }, [])
+  useEffect(() => {
+    let alive = true
+    const load = () => api.remoteStatus().then((st) => alive && setStatus(st)).catch(() => {})
+    const t = setTimeout(load, 300) // the server restarts once the new settings are saved
+    const iv = setInterval(load, 4000)
+    return () => {
+      alive = false
+      clearTimeout(t)
+      clearInterval(iv)
+    }
+  }, [settings.remoteEnabled, settings.remotePort, settings.remoteUrl, settings.remoteToken])
+
+  const copy = (text: string, what: string) => {
+    void navigator.clipboard.writeText(text)
+    setMsg(`${what} copié.`)
+  }
+  const sendLink = async () => {
+    setMsg('Envoi…')
+    const r = await api.remoteSendLink()
+    setMsg(r === 'ok' ? 'Envoyé : touche la notification sur l’iPhone.' : r)
+  }
+  const connect = async () => {
+    setConnectMsg('Vérification…')
+    const r = await api.clientConnect(link)
+    setConnectMsg(r === 'ok' ? 'Connexion réussie, SlashCode redémarre…' : r)
+  }
+  const onAir = status?.listening
+
+  return (
+    <fieldset>
+      <legend>Accès à distance</legend>
+      {client && client.mode !== 'local' && (
+        <div className="row" style={{ alignItems: 'center' }}>
+          <span style={{ flex: 1 }}>
+            Cette fenêtre affiche le SlashCode de <b className="selectable">{client.server}</b>.
+          </span>
+          {client.mode === 'client' && (
+            <button className="btn small" onClick={() => api.clientDisconnect()}>
+              Revenir en mode local
+            </button>
+          )}
+        </div>
+      )}
+      <label className="check-row">
+        <input type="checkbox" checked={settings.remoteEnabled} onChange={(e) => set({ remoteEnabled: e.target.checked })} />
+        <b>Piloter ce Mac depuis l’iPhone ou un autre Mac</b>, par Tailscale
+      </label>
+      {settings.remoteEnabled && (
+        <>
+          <div className="hint" style={{ margin: '4px 0 8px' }}>
+            {onAir ? (
+              <span style={{ color: 'var(--ok)' }}>
+                En ligne sur <b className="selectable">{status!.baseUrl}</b>
+                {status!.clients ? ` · ${status!.clients} appareil${status!.clients > 1 ? 's' : ''} connecté${status!.clients > 1 ? 's' : ''}` : ''}
+              </span>
+            ) : (
+              <span style={{ color: 'var(--error)' }}>{status?.error || 'Démarrage…'}</span>
+            )}
+            {status && !status.tailscale && !settings.remoteUrl && (
+              <span style={{ color: 'var(--error)' }}> · Tailscale introuvable sur ce Mac.</span>
+            )}
+            {status?.tailscaleDown && (
+              <span style={{ color: 'var(--error)' }}>
+                {' '}· Tailscale est arrêté sur ce Mac : aucun appareil ne peut l’atteindre. Reconnecte-le depuis la barre des menus.
+              </span>
+            )}
+          </div>
+          <div className="row">
+            <label>Port</label>
+            <input
+              type="number"
+              min={1024}
+              max={65535}
+              value={settings.remotePort}
+              onChange={(e) => {
+                const port = Number(e.target.value)
+                if (port >= 1024 && port <= 65535) set({ remotePort: port })
+              }}
+              style={{ width: 90, flex: 'none' }}
+            />
+          </div>
+          <div className="row">
+            <label>Adresse</label>
+            <input
+              type="text"
+              value={settings.remoteUrl}
+              placeholder={status?.tailscale ? `http://${status.tailscale}:${settings.remotePort}` : 'automatique (Tailscale)'}
+              onChange={(e) => set({ remoteUrl: e.target.value.trim() })}
+            />
+          </div>
+          <div className="hint">
+            Laisse vide pour l’adresse Tailscale de ce Mac. Pour du HTTPS (écran d’accueil de l’iPhone plus agréable),
+            active les certificats HTTPS dans la console Tailscale, lance{' '}
+            <b className="selectable">tailscale serve --bg --https=8443 http://127.0.0.1:{settings.remotePort}</b> et
+            colle ici l’adresse https://…:8443 obtenue.
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+            <button className="btn" disabled={!onAir} onClick={sendLink}>
+              <Icon name="send" size={14} /> Envoyer le lien sur l’iPhone
+            </button>
+            <button className="btn" disabled={!onAir} onClick={() => status && copy(status.link, 'Lien de connexion')}>
+              Copier le lien pour un autre Mac
+            </button>
+            <button
+              className="btn"
+              onClick={() =>
+                setUI({
+                  dialog: {
+                    kind: 'confirm',
+                    title: 'Nouvelle clé',
+                    message: 'Déconnecter tous les appareils ?',
+                    detail: 'L’iPhone et les autres Mac devront recevoir un nouveau lien de connexion.',
+                    okLabel: 'Changer la clé',
+                    danger: true,
+                    onOk: () => void api.remoteNewToken().then(setStatus)
+                  }
+                })
+              }
+            >
+              Nouvelle clé…
+            </button>
+          </div>
+          {msg && <div className="hint" style={{ margin: '6px 0 0' }}>{msg}</div>}
+          <div className="hint" style={{ margin: '6px 0 0' }}>
+            Sur l’iPhone, ouvre le lien reçu puis « Partager → Sur l’écran d’accueil ». Avec <b>ntfy</b> comme service de
+            notification, les demandes d’autorisation portent les boutons <b>Autoriser</b> et <b>Refuser</b>, utilisables
+            depuis l’écran verrouillé (appui long sur la notification). Seuls les appareils de ton réseau Tailscale peuvent
+            joindre ce Mac, et il leur faut la clé ; les boutons d’une notification ne servent qu’une fois, pour cette
+            demande-là.
+          </div>
+        </>
+      )}
+      {client?.mode === 'local' && (
+        <>
+          <div className="row" style={{ marginTop: 10 }}>
+            <label>Piloter un autre Mac</label>
+            <input type="text" value={link} placeholder="Colle le lien de connexion de l’autre Mac" onChange={(e) => setLink(e.target.value)} />
+            <button className="btn small" disabled={!link.trim()} onClick={connect}>
+              Se connecter
+            </button>
+          </div>
+          <div className="hint">
+            Ce Mac n’affiche plus alors que les sessions de l’autre (les siennes s’arrêtent) ; menu SlashCode → « Revenir
+            en mode local » pour en sortir.
+          </div>
+          {connectMsg && <div className="hint" style={{ color: connectMsg.startsWith('Connexion') ? 'var(--ok)' : 'var(--error)' }}>{connectMsg}</div>}
+        </>
+      )}
+    </fieldset>
+  )
+}
+
 function SettingsDialog() {
   const settings = useStore((s) => s.data!.settings)
   const [testMsg, setTestMsg] = useState('')
@@ -128,7 +293,7 @@ function SettingsDialog() {
   }
   const set = (patch: Partial<typeof settings>) => {
     updateData((d) => ({ ...d, settings: { ...d.settings, ...patch } }))
-    if ('fontSize' in patch || 'consoleTheme' in patch) requestAnimationFrame(applyTerminalSettings)
+    if ('fontSize' in patch || 'terminalTheme' in patch) requestAnimationFrame(applyTerminalSettings)
   }
   return (
     <Dialog
@@ -301,6 +466,7 @@ function SettingsDialog() {
           réponse de Claude. Elle passe par ton serveur puis par Apple, comme toute notification iPhone.
         </div>
       </fieldset>
+      <RemoteSection />
       <fieldset>
         <legend>Dictée</legend>
         <div className="row">
@@ -320,6 +486,27 @@ function SettingsDialog() {
         </div>
       </fieldset>
       <fieldset>
+        <legend>Assistant</legend>
+        <label className="check-row">
+          <input type="checkbox" checked={settings.assistant} onChange={(e) => set({ assistant: e.target.checked })} />
+          Afficher Slashy, l’assistant qui confie tes tâches à des sessions Claude
+        </label>
+        <div className="row">
+          <label>Modèle de Slashy</label>
+          <select value={settings.assistantModel} onChange={(e) => set({ assistantModel: e.target.value as ModelId })}>
+            {MODELS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="hint">
+          Slashy tourne dans sa propre session Claude, sans accès aux fichiers : il ne voit que tes projets, tâches et
+          sessions, et lance de nouvelles sessions (en onglets) pour faire le travail. Sonnet suffit largement.
+        </div>
+      </fieldset>
+      <fieldset>
         <legend>Apparence</legend>
         <div className="row">
           <label>Thème des fenêtres</label>
@@ -334,7 +521,8 @@ function SettingsDialog() {
         <legend>Console</legend>
         <div className="row">
           <label>Thème</label>
-          <select value={settings.consoleTheme} onChange={(e) => set({ consoleTheme: e.target.value as 'xp' | 'luna' })}>
+          <select value={settings.terminalTheme} onChange={(e) => set({ terminalTheme: e.target.value as TerminalTheme })}>
+            <option value="auto">Comme les fenêtres</option>
             <option value="xp">Invite de commandes (noir)</option>
             <option value="luna">Luna (clair)</option>
           </select>

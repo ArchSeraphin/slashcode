@@ -1,10 +1,10 @@
-import { createServer, type Server } from 'http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import { randomBytes } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 import * as pty from 'node-pty'
-import type { Effort, LiveSession, LiveStatus, ModelId, PermissionMode, Usage, UsageWindow } from '@shared/types'
+import type { Effort, LiveSession, LiveStatus, ModelId, PermissionAnswer, PermissionMode, Usage, UsageWindow } from '@shared/types'
 
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SessionEnd'] as const
 type HookEvent = (typeof HOOK_EVENTS)[number]
@@ -18,7 +18,23 @@ interface Live {
   lastDataAt: number
   lastTool: string // what Claude was about to do, shown with permission requests
   turnStartedAt: number
+  trustPending: boolean // still watching for the folder trust screen
+  cols: number // size of the pty right now
+  rows: number
+  wantCols: number // size the Mac's window wants
+  fit: { owner: number; cols: number } | null // a phone looks at it: the pty takes its width
+  fitTimer: NodeJS.Timeout | null
 }
+
+const FIT_GRACE_MS = 15_000 // a phone that comes right back must not make Claude redraw twice
+const MIN_FIT_COLS = 36
+
+// What a terminal sends on its own (focus, cursor position, identification): nobody typed it.
+// eslint-disable-next-line no-control-regex
+const TERMINAL_REPORT = /\x1b\[[IO]|\x1b\[[?>=]?[\d;]*[cRn]|\x1b\[\??[\d;]*\$y|\x1b\[[\d;]*t|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)/g
+
+// Keys of Claude's permission dialog: the number picks an option, Esc says no.
+const ANSWER_KEYS: Record<PermissionAnswer, string> = { allow: '1', always: '2', deny: '\x1b' }
 
 /** One readable line describing a tool call: the command, the file, the URL… */
 function describeTool(name: string, input: unknown): string {
@@ -48,6 +64,7 @@ export interface SpawnRequest {
   effort: Effort
   resume: boolean
   prompt?: string
+  trustFolder: boolean // answer Claude's "do you trust this folder?" screen with yes
   cols: number
   rows: number
 }
@@ -57,11 +74,27 @@ export interface SessionEvents {
   onUpdate(info: LiveSession): void
   onHook(info: LiveSession, event: HookEvent, payload: Record<string, unknown>): void
   onUsage(usage: Usage): void
+  onResize?(id: string, cols: number, rows: number): void
 }
 
-function shq(s: string): string {
+export function shq(s: string): string {
   return "'" + s.replace(/'/g, `'\\''`) + "'"
 }
+
+/** The app's environment, cleaned up for a Claude child process. */
+export function claudeEnv(extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v
+  Object.assign(env, { LANG: env.LANG || 'fr_FR.UTF-8' }, extra)
+  delete env.ELECTRON_RUN_AS_NODE
+  // When SlashCode itself was started from a Claude session, Claude's markers would leak into the
+  // child and make it think it is a sub-agent. The login shell re-exports anything set in ~/.zshrc.
+  for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k]
+  return env
+}
+
+/** Answers a JSON-RPC message posted to /mcp; null for a notification. */
+export type McpHandler = (message: Record<string, unknown>) => Promise<unknown | null>
 
 /** The user's own status line, so SlashCode can relay its input without replacing it. */
 function userStatusLine(): Record<string, unknown> | null {
@@ -96,12 +129,23 @@ export class SessionManager {
   private port = 0
   private token = randomBytes(16).toString('hex')
   private usage: Usage | null = null
+  private mcp: McpHandler | null = null
 
   constructor(private events: SessionEvents) {}
+
+  /** Where a Claude process reaches SlashCode's MCP server (the assistant's tools). */
+  mcpEndpoint(): { url: string; token: string } {
+    return { url: `http://127.0.0.1:${this.port}/mcp`, token: this.token }
+  }
+
+  setMcpHandler(handler: McpHandler): void {
+    this.mcp = handler
+  }
 
   async start(): Promise<void> {
     this.server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      if (url.pathname === '/mcp') return this.serveMcp(req, res)
       const match = url.pathname.match(/^\/hook\/([A-Za-z]+)$/)
       const status = url.pathname === '/status'
       if (req.method !== 'POST' || (!match && !status) || url.searchParams.get('t') !== this.token) {
@@ -130,6 +174,39 @@ export class SessionManager {
     const addr = this.server.address()
     this.port = typeof addr === 'object' && addr ? addr.port : 0
     setInterval(() => this.checkSilence(), 5_000).unref()
+  }
+
+  // MCP over HTTP, answered with plain JSON: no server-sent stream is needed for tool calls.
+  private serveMcp(req: IncomingMessage, res: ServerResponse): void {
+    if (req.headers.authorization !== `Bearer ${this.token}` || !this.mcp) {
+      res.writeHead(401).end()
+      return
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST' }).end()
+      return
+    }
+    let body = ''
+    req.on('data', (c) => {
+      body += c
+      if (body.length > 1_000_000) req.destroy()
+    })
+    req.on('end', async () => {
+      let message: Record<string, unknown>
+      try {
+        message = JSON.parse(body)
+      } catch {
+        res.writeHead(400).end()
+        return
+      }
+      const reply = await this.mcp!(message).catch((err: Error) => ({
+        jsonrpc: '2.0',
+        id: message.id,
+        error: { code: -32603, message: err.message }
+      }))
+      if (reply === null) res.writeHead(202).end()
+      else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(reply))
+    })
   }
 
   private checkSilence(): void {
@@ -222,6 +299,7 @@ export class SessionManager {
           if (info.status === 'working') status = 'done'
           message = 'Attend ta réponse'
         } else {
+          if (info.status !== 'permission') info.permissionSeq++
           status = 'permission'
           message = text ? frenchNotification(text) : 'Demande une autorisation'
           info.detail = live.lastTool
@@ -260,21 +338,14 @@ export class SessionManager {
     const shell = process.env.SHELL || '/bin/zsh'
     const cmd = `exec ${shq(req.claudePath || 'claude')} ${args.map(shq).join(' ')}`
     const cwd = existsSync(req.cwd) ? req.cwd : homedir()
-    const env: Record<string, string> = {}
-    for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v
-    Object.assign(env, {
+    const env = claudeEnv({
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
       TERM_PROGRAM: 'SlashCode',
-      LANG: env.LANG || 'fr_FR.UTF-8',
       SLASHCODE_SID: req.id,
       SLASHCODE_PORT: String(this.port),
       SLASHCODE_TOKEN: this.token
     })
-    delete env.ELECTRON_RUN_AS_NODE
-    // When SlashCode itself was started from a Claude session, Claude's markers would leak into the
-    // child and make it think it is a sub-agent. The login shell re-exports anything set in ~/.zshrc.
-    for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k]
 
     const proc = pty.spawn(shell, ['-l', '-i', '-c', cmd], {
       name: 'xterm-256color',
@@ -296,15 +367,30 @@ export class SessionManager {
       detail: '',
       turnMs: null,
       contextPercent: null,
-      costUsd: null
+      costUsd: null,
+      permissionSeq: 0
     }
-    const live: Live = { info, proc, buffer: '', lastDataAt: Date.now(), lastTool: '', turnStartedAt: 0 }
+    const live: Live = {
+      info,
+      proc,
+      buffer: '',
+      lastDataAt: Date.now(),
+      lastTool: '',
+      turnStartedAt: 0,
+      trustPending: req.trustFolder,
+      cols: Math.max(20, req.cols),
+      rows: Math.max(5, req.rows),
+      wantCols: Math.max(20, req.cols),
+      fit: null,
+      fitTimer: null
+    }
     this.sessions.set(req.id, live)
 
     proc.onData((data) => {
       live.lastDataAt = Date.now()
       live.buffer += data
       if (live.buffer.length > SCROLLBACK_LIMIT) live.buffer = live.buffer.slice(-SCROLLBACK_LIMIT * 0.8)
+      if (live.trustPending) this.answerTrust(live)
       this.events.onData(req.id, data)
     })
     proc.onExit(({ exitCode }) => {
@@ -319,19 +405,117 @@ export class SessionManager {
     return { ...info }
   }
 
-  write(id: string, data: string): void {
-    const live = this.sessions.get(id)
-    if (live && live.info.status !== 'exited') live.proc.write(data)
+  /**
+   * Claude asks whether to trust a folder it has never opened, with "No, exit" selected.
+   * A session started by the assistant has nobody looking at it: pick "Yes, I trust this
+   * folder", a folder the user added as a project. Gives up once Claude is under way.
+   */
+  private answerTrust(live: Live): void {
+    if (live.info.status !== 'starting' || live.buffer.length > 200_000) {
+      live.trustPending = false
+      return
+    }
+    const screen = live.buffer.slice(-4000).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\s+/g, '')
+    if (!/Yes,?Itrustthisfolder/i.test(screen)) return
+    live.trustPending = false
+    setTimeout(() => {
+      live.proc.write('\x1b[B')
+      setTimeout(() => live.proc.write('\r'), 150)
+    }, 300)
   }
 
-  resize(id: string, cols: number, rows: number): void {
+  write(id: string, data: string, fromPhone = false): boolean {
+    const live = this.sessions.get(id)
+    if (!live || live.info.status === 'exited') return false
+    // Someone types at a full-size window: it takes its width back from the phone.
+    if (!fromPhone && live.fit && data.replace(TERMINAL_REPORT, '')) this.unfit(live)
+    // Answered at the keyboard: the buttons of the notification already sent must not type into what follows.
+    if (live.info.status === 'permission') live.info.permissionSeq++
+    live.proc.write(data)
+    return true
+  }
+
+  /** The size of a full-size window. While a phone holds the width, only `takeBack` takes it from it. */
+  resize(id: string, cols: number, rows: number, takeBack = false): void {
     const live = this.sessions.get(id)
     if (!live || live.info.status === 'exited') return
+    live.wantCols = Math.max(20, cols)
+    if (takeBack) this.dropFit(live)
+    this.setSize(live, live.fit?.cols ?? live.wantCols, Math.max(5, rows))
+  }
+
+  /** A phone looks at this session: Claude draws at its width until it leaves. Returns that width. */
+  fitTo(id: string, owner: number, cols: number): number {
+    const live = this.sessions.get(id)
+    if (!live) return 0
+    if (live.info.status === 'exited') return live.cols
+    this.dropFit(live)
+    // Never wider than the Mac's own terminal.
+    const width = Math.min(live.wantCols, Math.max(MIN_FIT_COLS, Math.floor(cols) || 0))
+    live.fit = { owner, cols: width }
+    this.setSize(live, width, live.rows)
+    return live.cols
+  }
+
+  /** That phone left (page closed or hidden, connection lost): back to the Mac's width after a moment. */
+  releaseFit(owner: number, grace = FIT_GRACE_MS): void {
+    for (const live of this.sessions.values()) {
+      if (live.fit?.owner !== owner) continue
+      if (live.fitTimer) clearTimeout(live.fitTimer)
+      live.fitTimer = setTimeout(() => this.unfit(live), grace)
+    }
+  }
+
+  /** Someone is back in front of a full-size window showing this session. */
+  takeBack(id: string): void {
+    const live = this.sessions.get(id)
+    if (live?.fit) this.unfit(live)
+  }
+
+  private dropFit(live: Live): void {
+    if (live.fitTimer) clearTimeout(live.fitTimer)
+    live.fitTimer = null
+    live.fit = null
+  }
+
+  private unfit(live: Live): void {
+    this.dropFit(live)
+    this.setSize(live, live.wantCols, live.rows)
+  }
+
+  private setSize(live: Live, cols: number, rows: number): void {
+    if (live.info.status === 'exited' || (live.cols === cols && live.rows === rows)) return
     try {
-      live.proc.resize(Math.max(20, cols), Math.max(5, rows))
+      live.proc.resize(cols, rows)
+      live.cols = cols
+      live.rows = rows
+      this.events.onResize?.(live.info.id, cols, rows)
     } catch {
       // the process may have just exited
     }
+  }
+
+  /**
+   * Answers a permission dialog from afar (iPhone, notification button). Only while that very
+   * request is on screen: an old notification must not answer the next question.
+   */
+  answer(id: string, choice: PermissionAnswer, seq?: number): boolean {
+    const live = this.sessions.get(id)
+    if (!live || live.info.status !== 'permission') return false
+    if (seq !== undefined && seq !== live.info.permissionSeq) return false
+    live.proc.write(ANSWER_KEYS[choice])
+    const info = live.info
+    info.status = choice === 'deny' ? 'ready' : 'working'
+    info.message = choice === 'deny' ? 'Refusé à distance' : 'Claude travaille…'
+    info.attention = false
+    info.detail = ''
+    this.events.onUpdate({ ...info })
+    return true
+  }
+
+  size(id: string): { cols: number; rows: number } | null {
+    const live = this.sessions.get(id)
+    return live ? { cols: live.cols, rows: live.rows } : null
   }
 
   buffer(id: string): string {
@@ -348,6 +532,7 @@ export class SessionManager {
   kill(id: string): void {
     const live = this.sessions.get(id)
     if (!live) return
+    this.dropFit(live)
     this.sessions.delete(id)
     if (live.info.status !== 'exited') {
       try {

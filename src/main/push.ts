@@ -6,6 +6,9 @@ export interface PushMessage {
   subtitle: string // session
   body: string
   group: string
+  click?: string // opened when the notification is tapped
+  // Buttons of a permission request (ntfy only: Bark has no buttons).
+  actions?: { allow: string; deny: string }
 }
 
 const trim = (url: string) => url.replace(/\/+$/, '')
@@ -47,6 +50,7 @@ function sendBark(s: Settings, m: PushMessage): Promise<'ok' | string> {
     group: m.group,
     icon: `${ICON_BASE}/notif-${m.kind === 'test' ? 'logo' : m.kind}.png`,
     level: m.kind === 'permission' ? 'timeSensitive' : 'active',
+    ...(m.click ? { url: m.click } : {}),
     sound: m.kind === 'permission' ? 'glass' : 'minuet',
     isArchive: '1'
   })
@@ -59,7 +63,16 @@ function sendNtfy(s: Settings, m: PushMessage): Promise<'ok' | string> {
     title: m.subtitle ? `${m.title} · ${m.subtitle}` : m.title,
     message: m.body,
     tags: [m.kind === 'permission' ? 'warning' : 'white_check_mark'],
-    priority: m.kind === 'permission' ? 4 : 3
+    priority: m.kind === 'permission' ? 4 : 3,
+    ...(m.click ? { click: m.click } : {}),
+    ...(m.actions
+      ? {
+          actions: [
+            { action: 'http', label: 'Autoriser', url: m.actions.allow, method: 'POST', clear: true },
+            { action: 'http', label: 'Refuser', url: m.actions.deny, method: 'POST', clear: true }
+          ]
+        }
+      : {})
   })
 }
 

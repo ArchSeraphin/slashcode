@@ -3,6 +3,7 @@ import { MODELS, type SessionRecord } from '@shared/types'
 import {
   api,
   closeSession,
+  consoleTheme,
   focusSession,
   getState,
   pendingLaunches,
@@ -11,7 +12,7 @@ import {
   toggleDictation,
   useStore
 } from '../store'
-import { attach, disposeTerminal, fitTerminal, focusTerminal, tryLaunch } from '../terminals'
+import { attach, disposeTerminal, fitTerminal, focusTerminal, launchSoon, tryLaunch } from '../terminals'
 import { DictationBar } from './DictationBar'
 import { Icon } from './Icon'
 import { StatusIcon, statusLabel } from './StatusIcon'
@@ -87,7 +88,7 @@ function TerminalPane({
 }) {
   const host = useRef<HTMLDivElement>(null)
   const live = useStore((s) => s.live[record.id])
-  const theme = useStore((s) => s.data!.settings.consoleTheme)
+  const theme = useStore(consoleTheme)
   const dictating = useStore((s) => s.ui.dictation?.sessionId === record.id)
   const [dragging, setDragging] = useState(false)
   const visible = slot >= 0
@@ -96,6 +97,7 @@ function TerminalPane({
   useEffect(() => {
     // Replay the main-process buffer when the session outlived a renderer reload.
     attach(record.id, host.current!, Boolean(getState().live[record.id]) && !pendingLaunches.has(record.id))
+    if (pendingLaunches.get(record.id)?.background) launchSoon(record.id)
     return () => disposeTerminal(record.id)
   }, [record.id])
 

@@ -58,9 +58,13 @@ export interface Task {
   done: boolean
   createdAt: number
   doneAt: number | null
+  sessionId?: string // the session the assistant handed it to
 }
 
 export type Appearance = 'light' | 'dark' | 'system'
+
+// auto: the black console with Royale Noir, the light one with Luna.
+export type TerminalTheme = 'auto' | 'xp' | 'luna'
 
 export interface Settings {
   defaultModel: ModelId
@@ -71,7 +75,7 @@ export interface Settings {
   notifySound: boolean
   notifyOnFinish: boolean
   fontSize: number
-  consoleTheme: 'xp' | 'luna'
+  terminalTheme: TerminalTheme
   appearance: Appearance
   phoneEnabled: boolean
   phoneProvider: 'bark' | 'ntfy'
@@ -82,6 +86,12 @@ export interface Settings {
   phoneWhen: 'away' | 'always'
   dictationLang: string
   notifyCi: boolean
+  assistant: boolean // show Slashy, the desktop assistant
+  assistantModel: ModelId
+  remoteEnabled: boolean // reach this Mac from the iPhone or another Mac, over Tailscale
+  remotePort: number
+  remoteToken: string // the only key to the remote access: never shown in a notification
+  remoteUrl: string // address of this Mac for the other devices; empty: found with Tailscale
 }
 
 export interface NotifyTestResult {
@@ -135,6 +145,29 @@ export interface LiveSession {
   turnMs: number | null
   contextPercent: number | null // from Claude's status line
   costUsd: number | null
+  permissionSeq: number // bumped at each permission request, so a stale answer cannot hit a newer one
+}
+
+/** allow: "1. Yes"; always: "2. Yes, and don't ask again…"; deny: Esc. */
+export type PermissionAnswer = 'allow' | 'always' | 'deny'
+
+export interface RemoteStatus {
+  enabled: boolean
+  listening: boolean
+  error: string
+  baseUrl: string // what the iPhone and the other Mac open
+  https: boolean
+  tailscaleDown: boolean // installed but disconnected: nobody can reach this Mac
+  tailscale: string // MagicDNS name of this Mac, or '' when Tailscale was not found
+  link: string // full app, with the key
+  mobileLink: string // phone page, with the key
+  clients: number
+}
+
+/** Where this window runs: on the Mac with the sessions, in another Mac's client, in a browser. */
+export interface ClientInfo {
+  mode: 'local' | 'client' | 'browser'
+  server: string // the Mac the client is connected to
 }
 
 export interface UsageWindow {
@@ -174,6 +207,7 @@ export interface LaunchOptions {
   resumeId?: string
   prompt?: string
   title?: string
+  background?: boolean // start without bringing the project on screen
 }
 
 export const DICTATION_LANGS: { id: string; label: string }[] = [
@@ -246,3 +280,32 @@ export interface GhStatus {
 }
 
 export const ATTENTION_STATUSES: LiveStatus[] = ['permission', 'done']
+
+/* ---------------- assistant ---------------- */
+
+/** One line of the conversation with Slashy, as shown in its balloon. */
+export type AssistantItem =
+  | { kind: 'user'; text: string }
+  | { kind: 'assistant'; text: string }
+  | { kind: 'action'; text: string; sessionId?: string } // a tool call, in plain words
+  | { kind: 'notice'; text: string; sessionId?: string } // SlashCode telling Slashy about a session
+  | { kind: 'error'; text: string }
+
+export type AssistantEvent =
+  | { type: 'item'; item: AssistantItem }
+  | { type: 'busy'; busy: boolean }
+  | { type: 'reset' }
+
+export interface AssistantState {
+  items: AssistantItem[]
+  busy: boolean
+}
+
+/** Changes the assistant asks of the renderer, which owns the app data. */
+export type AssistantCall =
+  | { name: 'start_session'; projectId: string; prompt: string; title?: string; model?: ModelId; taskId?: string }
+  | { name: 'send_to_session'; sessionId: string; text: string; submit: boolean }
+  | { name: 'resume_session'; sessionId: string }
+  | { name: 'add_tasks'; projectId: string; texts: string[] }
+  | { name: 'complete_task'; taskId: string; done: boolean }
+  | { name: 'show'; projectId?: string; sessionId?: string }

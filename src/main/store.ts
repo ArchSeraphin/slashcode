@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS: Settings = {
   notifySound: true,
   notifyOnFinish: true,
   fontSize: 13,
-  consoleTheme: 'xp',
+  terminalTheme: 'auto',
   appearance: 'light',
   phoneEnabled: false,
   phoneProvider: 'bark',
@@ -23,12 +23,22 @@ const DEFAULT_SETTINGS: Settings = {
   phoneTopic: '',
   phoneWhen: 'away',
   dictationLang: 'fr-FR',
-  notifyCi: true
+  notifyCi: true,
+  assistant: true,
+  assistantModel: 'sonnet',
+  remoteEnabled: false,
+  remotePort: 7474,
+  remoteToken: '',
+  remoteUrl: ''
 }
 
 // The topic name is the only secret on a public ntfy server, so make it unguessable.
 function newTopic(): string {
   return 'slashcode-' + randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, 'x')
+}
+
+export function newToken(): string {
+  return randomBytes(24).toString('base64url')
 }
 
 function emptyData(): AppData {
@@ -57,6 +67,7 @@ export class Store {
     this.file = join(dir, 'slashcode-data.json')
     this.data = this.load()
     if (!this.data.settings.phoneTopic) this.data.settings.phoneTopic = newTopic()
+    if (!this.data.settings.remoteToken) this.data.settings.remoteToken = newToken()
   }
 
   private load(): AppData {
@@ -64,11 +75,13 @@ export class Store {
     try {
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<AppData>
       const base = emptyData()
+      // consoleTheme was a fixed choice; terminalTheme starts out following the windows.
+      const { consoleTheme: _old, ...settings } = (raw.settings ?? {}) as Partial<Settings> & { consoleTheme?: string }
       return {
         ...base,
         ...raw,
         version: 1,
-        settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) }
+        settings: { ...DEFAULT_SETTINGS, ...settings }
       }
     } catch (err) {
       // Keep the broken file aside instead of silently overwriting it.

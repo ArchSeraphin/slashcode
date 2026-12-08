@@ -5,6 +5,7 @@ import {
   addTask,
   addTasks,
   api,
+  gotoSession,
   newSession,
   patchNote,
   patchTask,
@@ -20,6 +21,7 @@ import {
 } from '../store'
 import { GitHubPanel } from './GitHub'
 import { Icon } from './Icon'
+import { StatusIcon, statusLabel } from './StatusIcon'
 
 export function SidePanel({ project }: { project: Project }) {
   const picked = useStore((s) => s.ui.sideTab)
@@ -57,6 +59,8 @@ export function SidePanel({ project }: { project: Project }) {
 
 function Tasks({ project }: { project: Project }) {
   const all = useStore((s) => s.data!.tasks)
+  const sessions = useStore((s) => s.data!.sessions)
+  const live = useStore((s) => s.live)
   const [text, setText] = useState('')
   const [showDone, setShowDone] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
@@ -67,6 +71,17 @@ function Tasks({ project }: { project: Project }) {
   const submit = () => {
     addTask(project.id, text)
     setText('')
+  }
+
+  // A task Slashy handed to a session: its state, and a way to go and see it.
+  const owner = (t: (typeof tasks)[number]) => {
+    const s = !t.done && t.sessionId ? sessions.find((x) => x.id === t.sessionId && x.open) : undefined
+    if (!s) return null
+    return (
+      <button className="mini task-owner" title={`Confiée à « ${s.title} » : ${statusLabel(live[s.id])}`} onClick={() => gotoSession(s.id)}>
+        <StatusIcon live={live[s.id]} size={13} />
+      </button>
+    )
   }
 
   const item = (t: (typeof tasks)[number]) => (
@@ -96,6 +111,7 @@ function Tasks({ project }: { project: Project }) {
           {t.text}
         </span>
       )}
+      {owner(t)}
       <span className="tactions">
         {!t.done && (
           <>

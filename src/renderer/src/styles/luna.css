@@ -2247,3 +2247,418 @@ legend {
     transform: rotate(360deg);
   }
 }
+
+/* ---------- Slashy, the desktop assistant ---------- */
+.balloon.beside-buddy {
+  right: 108px;
+}
+/* Slashy's own balloon is open in the corner: notifications go to its left. */
+.balloon.beside-buddy-talk {
+  right: 420px;
+}
+.buddy {
+  position: fixed;
+  z-index: 65;
+  width: 76px;
+  height: 76px;
+}
+.slashy {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  --px: 0px;
+  --py: 0px;
+}
+.slashy svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.25));
+}
+.slashy-shadow {
+  fill: rgba(0, 0, 0, 0.18);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slashy-shadow 3.2s ease-in-out infinite;
+}
+.slashy-body {
+  animation: slashy-bob 3.2s ease-in-out infinite;
+}
+.slashy-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slashy-blink 4.6s infinite;
+}
+.slashy-pupils {
+  transform: translate(var(--px), var(--py));
+  transition: transform 0.12s ease-out;
+}
+.slashy-brows path,
+.slashy-mouth {
+  fill: none;
+  stroke: #6b4a0a;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.slashy-brows {
+  transition: transform 0.2s ease-out;
+}
+.slashy:hover .slashy-brows {
+  transform: translateY(-1.8px);
+}
+.slashy-flap {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transition: transform 0.25s ease-out;
+}
+.slashy-papers {
+  transition: transform 0.25s ease-out;
+}
+.slashy:hover .slashy-papers {
+  transform: translateY(-2px);
+}
+/* Thinking: the papers come out to be read, the eyes look up. */
+.slashy.busy .slashy-papers {
+  animation: slashy-shuffle 0.9s ease-in-out infinite alternate;
+}
+.slashy.busy .slashy-flap {
+  transform: scaleY(0.94);
+}
+.slashy.busy .slashy-pupils {
+  transform: translate(1.6px, -2.4px);
+}
+.slashy.busy .slashy-brows {
+  transform: translateY(-1.5px) rotate(-3deg);
+}
+.slashy.unread,
+.slashy.hop {
+  animation: slashy-hop 1.3s ease-in-out infinite;
+}
+.slashy.hop {
+  animation-iteration-count: 1;
+}
+.slashy-alert {
+  position: absolute;
+  top: -2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #000;
+  border-radius: 50%;
+  background: #ffffe1;
+  font: bold 12px/16px Tahoma, sans-serif;
+  text-align: center;
+  color: #c4311b;
+  box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.35);
+}
+@keyframes slashy-bob {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes slashy-shadow {
+  50% {
+    transform: scaleX(0.9);
+  }
+}
+@keyframes slashy-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  95.5% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes slashy-shuffle {
+  from {
+    transform: translateY(-3px) rotate(-2deg);
+  }
+  to {
+    transform: translateY(-9px) rotate(2deg);
+  }
+}
+@keyframes slashy-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  20% {
+    transform: translateY(-12px) rotate(-4deg);
+  }
+  40% {
+    transform: translateY(0) scaleY(0.94);
+  }
+  50% {
+    transform: translateY(-4px) rotate(3deg);
+  }
+}
+
+.buddy-balloon {
+  position: absolute;
+  right: 18px;
+  bottom: calc(100% + 14px);
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-height: min(520px, calc(100vh - 140px));
+  border: 1px solid #000;
+  border-radius: 8px;
+  background: #ffffe1;
+  box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.4);
+  cursor: default;
+  animation: balloon-in 0.18s ease-out;
+}
+.buddy-balloon::after,
+.buddy-balloon::before {
+  content: '';
+  position: absolute;
+  right: 30px;
+  border: 12px solid transparent;
+  border-bottom: 0;
+  border-left-width: 0;
+}
+.buddy-balloon::after {
+  bottom: -12px;
+  border-top-color: #000;
+}
+.buddy-balloon::before {
+  right: 31px;
+  bottom: -10px;
+  z-index: 1;
+  border-width: 11px;
+  border-bottom: 0;
+  border-left-width: 0;
+  border-top-color: #ffffe1;
+}
+/* Slashy high on the screen: the balloon hangs below it. */
+.buddy-balloon.below {
+  top: calc(100% + 14px);
+  bottom: auto;
+}
+.buddy-balloon.below::after,
+.buddy-balloon.below::before {
+  top: -12px;
+  bottom: auto;
+  border-top: 0;
+  border-bottom-width: 12px;
+  border-bottom-style: solid;
+  border-top-color: transparent;
+  border-bottom-color: #000;
+}
+.buddy-balloon.below::before {
+  top: -10px;
+  border-bottom-width: 11px;
+  border-bottom-color: #ffffe1;
+}
+/* Slashy on the left half: the balloon opens towards the middle. */
+.buddy-balloon.left {
+  right: auto;
+  left: 18px;
+}
+.buddy-balloon.left::after {
+  right: auto;
+  left: 30px;
+  border-left-width: 12px;
+  border-right-width: 0;
+}
+.buddy-balloon.left::before {
+  right: auto;
+  left: 31px;
+  border-left-width: 11px;
+  border-right-width: 0;
+}
+.buddy-balloon .bhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px 5px 11px;
+  font-weight: bold;
+}
+.buddy-balloon .bhead .grow {
+  flex: 1;
+}
+.buddy-balloon .bhead .x,
+.buddy-balloon .bb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  line-height: 12px;
+}
+.buddy-balloon .bb-btn:hover {
+  border-color: #b9b48a;
+  background: #fff;
+}
+.buddy-balloon .bhead .x:hover {
+  border-color: #e2552c;
+  background: #e2552c;
+  color: #fff;
+}
+.bb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 60px;
+  padding: 2px 11px 8px;
+  overflow-y: auto;
+}
+.bb-hello p {
+  margin: 0 0 4px;
+}
+.bb-sub {
+  color: var(--muted);
+}
+.bb-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.4;
+}
+.bb-user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 4px 8px;
+  border: 1px solid #c9c49a;
+  border-radius: 6px;
+  background: #fff;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.bb-action,
+.bb-notice {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #6b6852;
+}
+.bb-notice {
+  color: #7a5200;
+  font-weight: bold;
+}
+.bb-action.link,
+.bb-notice.link {
+  cursor: pointer;
+}
+.bb-action.link:hover,
+.bb-notice.link:hover {
+  color: var(--link, #0b4fd6);
+  text-decoration: underline;
+}
+.bb-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: #b0281a;
+}
+.bb-thinking {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: #6b6852;
+  font-style: italic;
+}
+.bb-thinking .dots::after {
+  content: '';
+  animation: bb-dots 1.2s steps(4) infinite;
+}
+@keyframes bb-dots {
+  0% {
+    content: '';
+  }
+  25% {
+    content: '.';
+  }
+  50% {
+    content: '..';
+  }
+  75% {
+    content: '...';
+  }
+}
+.bb-link {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link, #0b4fd6);
+  font-style: normal;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bb-options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+.bb-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.bb-option:hover {
+  border-color: #c9c49a;
+  background: #fff;
+}
+.bb-option .bullet {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #9cc8ff, #1d6af0 60%, #0a3aa8);
+  box-shadow: 0 0 0 1px #0a3aa8;
+}
+.bb-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 7px 9px 9px;
+  border-top: 1px solid #e2ddb0;
+}
+.bb-input textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  font: inherit;
+}
+.task-owner {
+  flex: none;
+}
+
+/* The window of another Mac lost its link to the Mac that runs the sessions. */
+.remote-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.remote-shade-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 22px;
+  background: #ffffe1;
+  color: #000;
+  border: 1px solid #000;
+  border-radius: 6px;
+  box-shadow: 2px 4px 14px rgba(0, 0, 0, 0.4);
+}

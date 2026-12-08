@@ -16,12 +16,14 @@ Quand on jongle avec cinq ou six projets et plusieurs sessions Claude dans chacu
 - **Choix du modèle en un clic** (Fable, Opus, Sonnet, Haiku), modèle et mode d'autorisation par défaut propres à chaque projet.
 - **Écran partagé** : 1, 2, 3 ou 4 sessions du projet à l'écran (`⌥⌘1` … `⌥⌘4` ou les boutons de disposition). Chaque volet est une petite fenêtre avec sa barre de titre ; un clic lui donne le focus, et un onglet masqué choisi prend la place du volet actif.
 - **Dictée** (`⌘D` ou le bouton micro) : tu parles, le texte s'affiche en direct, `↩` l'envoie à Claude, `⌘D` l'insère sans l'envoyer, et on peut le corriger avant. Reconnaissance vocale d'Apple sur le Mac (SpeechAnalyzer de macOS 26, sans Siri ni connexion), en français par défaut.
-- **Mode sombre** façon Royale Noir, le thème noir de XP (Affichage > Mode sombre, ou Paramètres > Apparence : clair, sombre ou comme macOS).
+- **Mode sombre** façon Royale Noir, le thème noir de XP (Affichage > Mode sombre, ou Paramètres > Apparence : clair, sombre ou comme macOS). La console suit : noire en Royale Noir, claire en Luna (un thème fixe reste possible dans Paramètres > Console).
+- **Slashy, l'assistant de bureau** : un dossier jaune animé, en bas à droite, qu'on peut déplacer. Un clic ouvre sa bulle : on lui parle comme à Claude (« répartis les tâches de ce projet », « qu'est-ce qui attend une réponse ? »). Il confie les tâches à de nouvelles sessions Claude, en onglets, sans changer l'écran, puis suit leur travail : quand une session finit son tour, il lit sa réponse, coche la tâche et lance la suivante si on le lui a demandé. Il reprend aussi une session interrompue. Les demandes d'autorisation restent pour toi : il les signale.
 - **Tâches** par projet : le bouton ▶ lance une tâche comme premier message d'une nouvelle session, ➤ l'écrit dans la session active.
 - **Notes** par projet, enregistrées automatiquement, envoyables à la session active.
 - **Historique** des conversations Claude du dossier, reprise en un clic.
 - **GitHub** sans quitter l'app : un onglet GitHub (pour les dossiers reliés à un dépôt GitHub) liste les pull requests ouvertes avec leurs checks et l'état de la revue, et les derniers workflows GitHub Actions. Un run se déplie pour montrer ses jobs et les étapes en échec. Le bouton ➤ envoie à Claude la fin du log d'un run en échec, ou les commentaires de revue d'une PR (ou lui demande de la relire) : c'est tapé dans la session active, ou une nouvelle session démarre dessus. On peut aussi relancer les jobs en échec. Une pastille dans la barre latérale montre l'état de la CI, et une bulle prévient quand un run se termine. Tout passe par le client `gh` déjà connecté (`brew install gh`, puis `gh auth login`), sans jeton à saisir.
 - **Notifications** quand Claude demande une autorisation ou a fini son tour : notification macOS, bulle XP, bouton de la barre des tâches qui clignote, badge du Dock, et en option sur iPhone.
+- **Accès à distance par Tailscale** : depuis l'iPhone, une page légère liste les sessions, montre leur écran, répond aux demandes d'autorisation et lance de nouvelles sessions ; avec ntfy, la notification porte les boutons Autoriser et Refuser. Depuis un autre Mac, SlashCode en « mode client » affiche les sessions du Mac principal comme si on y était, sans partage d'écran.
 - **Peu de clics** : double-clic sur un projet pour lancer Claude, `⌘K` pour aller n'importe où, `⌘⇧A` pour sauter à la prochaine session qui attend.
 
 ![Vue projet](docs/captures/projet.png)
@@ -66,6 +68,12 @@ Le contenu dit ce qui se passe : pour une autorisation, l'outil et la commande o
 
 Fermer la fenêtre avec des sessions en cours propose de les garder en arrière-plan : les notifications continuent d'arriver.
 
+## Comment marche Slashy
+
+Slashy est une session Claude Code à part (`claude -p` en stream-json, Sonnet par défaut, réglable dans Paramètres > Assistant), lancée à la première question dans `~/Library/Application Support/SlashCode/assistant`. Elle n'a aucun outil de fichiers, ni les hooks ou plugins de ta configuration : seulement ceux de SlashCode, servis en MCP par le serveur local de l'app (protégé par le même jeton). Ces outils lisent les projets, tâches et sessions, lancent ou reprennent une session, lui écrivent, ajoutent ou cochent des tâches. Une conversation dure le temps d'un lancement de l'app (bouton ↻ pour repartir de zéro).
+
+Une session lancée par Slashy valide toute seule l'écran « faire confiance à ce dossier ? » de Claude, puisque c'est un dossier que tu as ajouté comme projet. Chaque fois qu'elle finit son tour ou s'arrête, SlashCode prévient Slashy, ce qui lui coûte un tour de conversation.
+
 ## Comment marche l'onglet GitHub
 
 SlashCode lit le remote GitHub du dossier (`git remote -v`) puis interroge GitHub avec `gh pr list` et `gh run list`. Seuls les projets en cours d'usage sont suivis : celui qui est à l'écran (toutes les minutes, toutes les 10 s pendant un run) et ceux qui ont une session ouverte (toutes les 3 min, toutes les 20 s pendant un run). On reste très loin du quota de l'API GitHub. La bulle de fin de run se coupe dans Paramètres > Notifications.
@@ -82,6 +90,16 @@ Deux services au choix dans Paramètres > Sur l'iPhone :
 - **[ntfy](https://ntfy.sh)** : sans compte, mais pas d'icône personnalisée sur iPhone.
 
 Par défaut, l'iPhone n'est prévenu que si tu n'es pas devant le Mac (écran verrouillé ou aucune activité depuis 2 minutes).
+
+## Accès à distance
+
+Paramètres > Accès à distance > « Piloter ce Mac depuis l'iPhone ou un autre Mac ». SlashCode ouvre alors un petit serveur (port 7474 par défaut) qui ne répond qu'aux appareils de ton réseau [Tailscale](https://tailscale.com) et à la machine elle-même : tout autre appareil reçoit un refus. Chaque appareil doit en plus présenter la clé de connexion (un cookie posé par le lien de connexion). « Nouvelle clé » déconnecte tout le monde.
+
+- **iPhone** : « Envoyer le lien sur l'iPhone » envoie une notification ; la toucher ouvre la page SlashCode (à ajouter à l'écran d'accueil). Elle liste les sessions, affiche l'écran de chacune en texte, répond aux autorisations (Autoriser, Toujours, Refuser), envoie un message ou une touche (Échap, flèches, 1/2/3) et lance une session sur un projet. Tant qu'une session y est affichée, Claude se met en page à la largeur de l'iPhone ; le Mac reprend la sienne dès qu'on y tape, ou 15 s après le départ de l'iPhone (bouton ↔ pour garder la largeur du Mac). Si le Mac ne répond plus, la page le dit et se reconnecte seule.
+- **Boutons sur l'écran verrouillé** : avec ntfy comme service, chaque demande d'autorisation porte les boutons Autoriser et Refuser (appui long sur la notification). Ils appellent le Mac par Tailscale avec une adresse à usage unique, valable pour cette demande-là : la clé de connexion ne passe jamais par le serveur de notifications, et un bouton resté dans le centre de notifications ne peut pas répondre à une question suivante.
+- **Autre Mac** : « Copier le lien pour un autre Mac », puis sur l'autre Mac, Paramètres > Accès à distance > « Piloter un autre Mac ». SlashCode y redémarre en mode client : la fenêtre est celle du Mac principal, servie par lui, les terminaux arrivent en texte par WebSocket (quelques Ko/s), la dictée et les notifications macOS restent sur le Mac où tu es. Menu SlashCode > « Revenir en mode local » pour en sortir.
+
+Pour du HTTPS, active les certificats dans la console Tailscale, lance `tailscale serve --bg --https=8443 http://127.0.0.1:7474` sur le Mac principal et colle l'adresse `https://…:8443` dans le champ Adresse.
 
 ## Pile technique
 

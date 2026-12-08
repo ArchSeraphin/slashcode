@@ -8,7 +8,8 @@ import {
   openProject,
   setUI,
   shortPath,
-  useStore
+  useStore,
+  api
 } from '../store'
 import type { UsageWindow } from '@shared/types'
 import { Icon } from './Icon'
@@ -199,7 +200,7 @@ function StartMenu() {
           </div>
         </div>
         <div className="start-foot">
-          <button onClick={action(() => window.api.close())}>
+          <button onClick={action(() => api.close())}>
             <Icon name="power" size={20} /> Quitter SlashCode
           </button>
         </div>
@@ -212,13 +213,15 @@ const BALLOON_ICON = { warning: 'warning', done: 'info', success: 'check', error
 
 function BalloonTip() {
   const b = useStore((s) => s.ui.balloon!)
+  const buddy = useStore((s) => s.data!.settings.assistant)
+  const buddyOpen = useStore((s) => s.assistant.open)
   useEffect(() => {
     const t = setTimeout(() => setUI({ balloon: null }), 9000)
     return () => clearTimeout(t)
   }, [b])
   return (
     <div
-      className="balloon"
+      className={'balloon' + (buddy ? (buddyOpen ? ' beside-buddy-talk' : ' beside-buddy') : '')}
       onClick={() => {
         if (b.sessionId) gotoSession(b.sessionId)
         else if (b.projectId) openGithub(b.projectId)

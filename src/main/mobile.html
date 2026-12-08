@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SlashCode">
+<meta name="theme-color" content="#0a246a">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<title>SlashCode</title>
+<style>
+  :root {
+    --bg: #ece9d8;
+    --card: #ffffff;
+    --ink: #1b1b1b;
+    --muted: #6b6b6b;
+    --line: #cfcabb;
+    --blue: #0a246a;
+    --bar1: #0a5be0;
+    --bar2: #0841b8;
+    --warn: #c26a00;
+    --warn-bg: #fff4dc;
+    --ok: #1d7a22;
+    --ok-bg: #e5f5e3;
+    --deny: #b3261e;
+    --screen-bg: #0c0c0c;
+    --screen-ink: #d6d6d6;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121418;
+      --card: #1d2026;
+      --ink: #e8e8e8;
+      --muted: #9aa0a8;
+      --line: #2e323a;
+      --blue: #8fb4ff;
+      --bar1: #12306f;
+      --bar2: #0b1f4d;
+      --warn: #ffb547;
+      --warn-bg: #3a2a10;
+      --ok: #6ee36a;
+      --ok-bg: #16301a;
+      --deny: #ff7a70;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body { font: 16px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+  button { font: inherit; color: inherit; }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    background: linear-gradient(var(--bar1), var(--bar2)); color: #fff;
+    padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
+    display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 2px 8px #0003;
+  }
+  header img { width: 26px; height: 26px; border-radius: 6px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; min-width: 0; font-weight: 700; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.detail header h1 { font-size: 16px; }
+  header .back { background: none; border: 0; color: #fff; font-size: 17px; padding: 4px 8px 4px 0; display: none; flex: none; }
+  body.detail header .back { display: block; }
+  body.detail header img { display: none; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #f0b429; flex: none; }
+  .dot.on { background: #4ade80; }
+  .dot.off { background: #ef4444; }
+  .usage { display: flex; gap: 8px; padding: 10px 16px 0; color: var(--muted); font-size: 13px; }
+  .gauge { flex: 1; }
+  .gauge .track { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 3px; }
+  .gauge .fill { height: 100%; background: #2f6be6; }
+  .gauge .fill.hot { background: #e2552c; }
+  main { padding: 8px 12px calc(env(safe-area-inset-bottom) + 90px); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 18px 6px 8px; font-weight: 600; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; margin-bottom: 10px; display: block; width: 100%; text-align: left;
+  }
+  .card.perm { border-color: var(--warn); background: var(--warn-bg); }
+  .card .top { display: flex; align-items: center; gap: 8px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .card .proj { font-size: 13px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .title { font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .msg { font-size: 14px; color: var(--muted); margin-top: 3px; }
+  .card.perm .msg { color: var(--warn); font-weight: 600; }
+  .card .tool { font: 12.5px ui-monospace, Menlo, monospace; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #0001; word-break: break-word; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--line); color: var(--ink); white-space: nowrap; }
+  .badge.working { background: #2f6be6; color: #fff; }
+  .badge.permission { background: var(--warn); color: #fff; }
+  .badge.done { background: var(--ok); color: #fff; }
+  .badge.exited { opacity: .7; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .answers button { border: 0; border-radius: 10px; padding: 12px 6px; font-weight: 700; font-size: 15px; }
+  .a-allow { background: var(--ok); color: #fff; }
+  .a-always { background: #2f6be6; color: #fff; }
+  .a-deny { background: var(--card); color: var(--deny) !important; border: 1.5px solid var(--deny) !important; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 20px; }
+  .fab {
+    position: fixed; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 6;
+    border: 0; border-radius: 28px; padding: 14px 20px; background: #2f6be6; color: #fff; font-weight: 700;
+    box-shadow: 0 6px 18px #0005;
+  }
+  body.detail .fab { display: none; }
+  .net { display: none; align-items: center; gap: 10px; padding: 8px 16px; background: var(--warn-bg); color: var(--warn); font-size: 14px; font-weight: 600; flex: none; }
+  .net.show { display: flex; }
+  .net span { flex: 1; }
+  .net button { border: 1px solid var(--warn); background: none; border-radius: 8px; padding: 6px 10px; font-weight: 600; }
+  /* detail: exactly the visible height, above the keyboard, so that nothing moves while typing */
+  #detail { display: none; }
+  body.detail #list, body.detail .usage { display: none; }
+  body.detail {
+    position: fixed; left: 0; right: 0; top: var(--top, 0px); bottom: auto; height: var(--height, 100dvh); min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  body.detail header { position: static; flex: none; }
+  body.detail main { flex: 1; min-height: 0; display: flex; padding: 4px 0 calc(env(safe-area-inset-bottom) + 8px); }
+  body.detail #detail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  body.kb main { padding-bottom: 6px; }
+  body.kb .meta, body.kb .row-actions { display: none; }
+  #detail > .meta, #detail > .tools, #detail > .compose, #detail > .row-actions, #detail > #perm { flex: none; padding-left: 12px; padding-right: 12px; }
+  #detail > .sleeping { flex: 1; }
+  #perm { max-height: 45%; overflow: auto; }
+  .screen-wrap { flex: 1; min-height: 60px; background: var(--screen-bg); margin: 4px 0 8px; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  pre.screen { margin: 0; padding: 8px; color: var(--screen-ink); font: 11px/1.3 ui-monospace, Menlo, monospace; white-space: pre; }
+  .fit pre.screen { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tools { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .tools button.on { background: #2f6be6; color: #fff; border-color: #2f6be6; }
+  .tools button, .chip { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 9px 12px; font: 600 14px ui-monospace, Menlo, monospace; }
+  .compose { display: flex; gap: 8px; margin-top: 6px; align-items: flex-end; }
+  textarea {
+    flex: 1; font: 16px/1.3 -apple-system, system-ui, sans-serif; border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px; background: var(--card); color: var(--ink); resize: none; min-height: 44px; max-height: 160px;
+  }
+  .send { border: 0; border-radius: 10px; background: #2f6be6; color: #fff; font-weight: 700; padding: 12px 16px; }
+  .meta { color: var(--muted); font-size: 13px; margin: 4px 2px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .row-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .row-actions button { flex: 1; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 11px; font-weight: 600; }
+  .send:disabled { opacity: .5; }
+  .danger { color: var(--deny) !important; }
+  /* sheet */
+  .sheet-bg { position: fixed; inset: 0; background: #0007; z-index: 20; display: none; }
+  .sheet-bg.open { display: block; }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); border-radius: 16px 16px 0 0;
+    padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); max-height: 88vh; overflow: auto;
+  }
+  .sheet h3 { margin: 0 0 12px; font-size: 18px; }
+  select { width: 100%; font: 16px -apple-system, system-ui, sans-serif; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); margin-bottom: 10px; }
+  .sheet textarea { width: 100%; min-height: 110px; }
+  .sheet .row-actions .go { background: #2f6be6; color: #fff; border: 0; }
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 84px);
+    background: #222d; color: #fff; padding: 10px 16px; border-radius: 20px; font-size: 14px; z-index: 30;
+    opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <button class="back" id="back" aria-label="Retour">‹ Sessions</button>
+  <img src="/icon.png" alt="">
+  <h1 id="htitle">SlashCode</h1>
+  <span class="dot" id="dot" title="Connexion"></span>
+</header>
+<div class="net" id="net"><span id="net-text"></span><button id="retry">Réessayer</button></div>
+<div class="usage" id="usage"></div>
+<main>
+  <div id="list"></div>
+  <div id="detail"></div>
+</main>
+<button class="fab" id="fab">＋ Nouvelle session</button>
+<div class="sheet-bg" id="sheet-bg"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+(() => {
+  'use strict'
+  const $ = (id) => document.getElementById(id)
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  const STATUS = {
+    starting: 'Démarrage', ready: 'Prête', working: 'Au travail', permission: 'Autorisation', done: 'À toi de jouer', exited: 'Arrêtée'
+  }
+  const ORDER = { permission: 0, done: 1, working: 2, ready: 3, starting: 4, exited: 5 }
+  const KEYS = [
+    ['Échap', '\x1b'], ['Entrée', '\r'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['1', '1'], ['2', '2'], ['3', '3'], ['⇧Tab', '\x1b[Z'], ['Tab', '\t'],
+    ['Page ↑', '\x1b[5~'], ['Page ↓', '\x1b[6~']
+  ]
+
+  const state = { data: null, live: {}, usage: null, screen: [], screenFor: null, fit: localStorage.getItem('fit') !== '0' }
+  const drafts = {} // text being written, per session
+  const pending = new Map()
+
+  /* ---------- connection ---------- */
+  // iOS freezes the page in the background and its socket dies without a word: a connection only
+  // counts as alive while the Mac answers.
+  const QUICK = 6000, SLOW = 20000
+  let ws = null, gen = 0, seq = 0, ready = false, connectedAt = 0, tries = 0
+  let openTimer = 0, retryTimer = 0, netTimer = 0
+
+  function connect() {
+    clearTimeout(retryTimer)
+    clearTimeout(openTimer)
+    const mine = ++gen
+    drop()
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+    const sock = (ws = new WebSocket(`${proto}://${location.host}/ws?kind=mobile`))
+    connectedAt = Date.now()
+    openTimer = setTimeout(() => lost(mine), 6000)
+    sock.onopen = () => {
+      if (mine !== gen) return
+      clearTimeout(openTimer)
+      ready = true
+      tries = 0
+      showNet()
+      load()
+    }
+    sock.onmessage = (e) => {
+      if (mine !== gen) return
+      let m
+      try { m = JSON.parse(e.data) } catch { return }
+      if (m.t === 'result') {
+        const p = pending.get(m.id)
+        if (!p) return
+        pending.delete(m.id)
+        clearTimeout(p.timer)
+        m.ok ? p.resolve(m.value) : p.reject(new Error(m.error))
+      } else if (m.t === 'event') onEvent(m.ch, m.args || [])
+    }
+    sock.onclose = () => lost(mine)
+  }
+  function drop() {
+    ready = false
+    if (ws) {
+      ws.onopen = ws.onmessage = ws.onclose = null
+      try { ws.close() } catch { /* already closed */ }
+    }
+    ws = null
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('Connexion au Mac perdue')) }
+    pending.clear()
+    lastFit = ''
+  }
+  function lost(mine) {
+    if (mine !== gen) return
+    gen++
+    clearTimeout(openTimer)
+    drop()
+    tries++
+    showNet()
+    clearTimeout(retryTimer)
+    retryTimer = setTimeout(connect, Math.min(4000, 800 * 1.6 ** (tries - 1)))
+    // The key changed on the Mac: the server explains it on a normal page.
+    fetch('/api/ping', { cache: 'no-store', signal: AbortSignal.timeout(QUICK) })
+      .then((r) => { if (r.status === 401) location.reload() })
+      .catch(() => {})
+  }
+  /** Back on screen, or just to be sure: is the Mac still there? */
+  function probe(ms) {
+    if (ready) invoke('remote:ping', { wait: ms }).catch(() => {})
+    else if (!ws || Date.now() - connectedAt > 4000) connect()
+  }
+  function showNet() {
+    $('dot').className = ready ? 'dot on' : tries ? 'dot off' : 'dot'
+    clearTimeout(netTimer)
+    if (ready) return $('net').classList.remove('show')
+    // A short cut goes unnoticed.
+    netTimer = setTimeout(() => {
+      $('net-text').textContent = tries > 2
+        ? 'Le Mac ne répond pas. Tailscale est-il actif sur l’iPhone et sur le Mac ?'
+        : 'Connexion au Mac…'
+      $('net').classList.add('show')
+    }, tries > 2 ? 0 : 1500)
+  }
+  /** Last argument { wait }: how long the Mac has to answer. Past a quick wait, the connection is dead. */
+  function invoke(ch, ...args) {
+    const last = args[args.length - 1]
+    const wait = last && typeof last === 'object' && last.wait ? args.pop().wait : QUICK
+    if (!ready) return Promise.reject(new Error('Pas connecté au Mac'))
+    const id = ++seq, mine = gen
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        reject(new Error('Le Mac ne répond pas'))
+        if (wait < SLOW) lost(mine)
+      }, wait)
+      pending.set(id, { resolve, reject, timer })
+      ws.send(JSON.stringify({ t: 'invoke', id, ch, args }))
+    })
+  }
+  function send(ch, ...args) {
+    if (!ready) { toast('Pas connecté au Mac'); return false }
+    ws.send(JSON.stringify({ t: 'send', ch, args }))
+    return true
+  }
+
+  async function load() {
+    try {
+      const [data, live, usage] = await Promise.all([invoke('data:load'), invoke('session:list'), invoke('usage:get')])
+      state.data = data
+      state.live = {}
+      for (const l of live) state.live[l.id] = l
+      state.usage = usage
+      render()
+      if (current()) refreshScreen(true)
+    } catch (err) { toast(err.message) }
+  }
+
+  function onEvent(ch, args) {
+    switch (ch) {
+      case 'session:update': {
+        const info = args[0]
+        const before = state.live[info.id]
+        state.live[info.id] = info
+        if (!before || before.status !== info.status || before.message !== info.message || before.detail !== info.detail) render()
+        break
+      }
+      case 'data:changed': state.data = args[0]; render(); break
+      case 'usage:update': state.usage = args[0]; renderUsage(); break
+      case 'session:dirty': if (args[0] === current()) refreshScreen(); break
+      case 'ui:balloon': if (navigator.vibrate) navigator.vibrate(60); break
+    }
+  }
+
+  /* ---------- helpers ---------- */
+  const current = () => (location.hash.match(/^#s=([\w-]+)/) || [])[1] || null
+  const record = (id) => state.data?.sessions.find((s) => s.id === id)
+  const project = (id) => state.data?.projects.find((p) => p.id === id)
+  function toast(text) {
+    const t = $('toast')
+    t.textContent = text
+    t.classList.add('show')
+    clearTimeout(toast.timer)
+    toast.timer = setTimeout(() => t.classList.remove('show'), 2600)
+  }
+  function ago(ts) {
+    const m = Math.round((Date.now() - ts) / 60000)
+    if (m < 1) return 'à l’instant'
+    if (m < 60) return `il y a ${m} min`
+    const h = Math.round(m / 60)
+    return h < 24 ? `il y a ${h} h` : `il y a ${Math.round(h / 24)} j`
+  }
+  function sessionsShown() {
+    const live = Object.values(state.live)
+    return live.sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.startedAt - a.startedAt))
+  }
+
+  /* ---------- rendering ---------- */
+  function renderUsage() {
+    const u = state.usage
+    const el = $('usage')
+    if (!u || (!u.fiveHour && !u.sevenDay)) return setHtml(el, '')
+    const g = (label, w) => !w ? '' : `<div class="gauge">${label} · ${Math.round(w.percent)} %<div class="track"><div class="fill${w.percent >= 80 ? ' hot' : ''}" style="width:${Math.min(100, w.percent)}%"></div></div></div>`
+    setHtml(el, g('5 h', u.fiveHour) + g('7 j', u.sevenDay))
+  }
+
+  function answersHtml(id) {
+    return `<div class="answers">
+      <button class="a-allow" data-answer="allow" data-id="${esc(id)}">Autoriser</button>
+      <button class="a-always" data-answer="always" data-id="${esc(id)}">Toujours</button>
+      <button class="a-deny" data-answer="deny" data-id="${esc(id)}">Refuser</button></div>`
+  }
+
+  function cardHtml(info) {
+    const rec = record(info.id)
+    const p = project(info.projectId)
+    const perm = info.status === 'permission'
+    return `<div class="card${perm ? ' perm' : ''}" data-open="${esc(info.id)}">
+      <div class="top"><span class="swatch" style="background:${esc(p?.color || '#888')}"></span>
+        <span class="proj">${esc(p?.name || 'Projet')}</span>
+        <span class="badge ${esc(info.status)}">${esc(STATUS[info.status] || info.status)}</span></div>
+      <div class="title">${esc(rec?.title || 'Session')}</div>
+      <div class="msg">${esc(info.message)}</div>
+      ${perm && info.detail ? `<div class="tool">${esc(info.detail)}</div>` : ''}
+      ${perm ? answersHtml(info.id) : ''}
+    </div>`
+  }
+
+  function renderList() {
+    const list = sessionsShown()
+    const waiting = list.filter((l) => l.status === 'permission')
+    const others = list.filter((l) => l.status !== 'permission')
+    const resumable = (state.data?.sessions || []).filter((s) => s.open && !state.live[s.id])
+    let html = ''
+    if (waiting.length) html += `<h2>En attente de toi</h2>` + waiting.map(cardHtml).join('')
+    if (others.length) html += `<h2>Sessions</h2>` + others.map(cardHtml).join('')
+    if (resumable.length) {
+      html += `<h2>Onglets à relancer</h2>` + resumable.map((s) => {
+        const p = project(s.projectId)
+        return `<div class="card" data-resume="${esc(s.id)}"><div class="top"><span class="swatch" style="background:${esc(p?.color || '#888')}"></span>
+          <span class="proj">${esc(p?.name || '')}</span><span class="badge">Reprendre</span></div>
+          <div class="title">${esc(s.title)}</div><div class="msg">${esc(ago(s.lastActiveAt))}</div></div>`
+      }).join('')
+    }
+    if (!html) html = `<div class="empty">Aucune session ouverte sur le Mac.<br>Lance-en une avec le bouton ci-dessous.</div>`
+    setHtml($('list'), html)
+  }
+
+  /** Replaces the content only when it changed: a tap or the keyboard must not lose its target. */
+  function setHtml(el, html) {
+    if (el.__html === html) return
+    el.__html = html
+    el.innerHTML = html
+  }
+
+  let shown = null // session the detail was built for
+  function renderDetail() {
+    const id = current()
+    const info = state.live[id]
+    const rec = record(id)
+    const p = project(info?.projectId || rec?.projectId)
+    $('htitle').textContent = rec?.title || 'Session'
+    if (!info) {
+      shown = null
+      setHtml($('detail'), state.data ? `<div class="empty sleeping">Cette session n’est pas lancée.<br><br>
+        ${rec ? `<button class="send" data-resume="${esc(id)}">Reprendre la session</button>` : ''}</div>` : '<div class="empty sleeping">Chargement…</div>')
+      return
+    }
+    if (shown !== id) {
+      shown = id
+      stuck = true
+      $('detail').__html = null
+      $('detail').innerHTML = `
+        <div class="meta" id="meta"></div>
+        <div id="perm"></div>
+        <div class="screen-wrap" id="screen-wrap"><pre class="screen" id="screen"></pre></div>
+        <div class="tools" id="tools"><button id="fit" aria-label="Adapter à l’écran">↔</button>${KEYS.map(([l], i) => `<button data-key="${i}">${esc(l)}</button>`).join('')}</div>
+        <div class="compose"><textarea id="msg" rows="1" placeholder="Écrire à Claude…"></textarea><button class="send" id="send">Envoyer</button></div>
+        <div class="row-actions"><button data-key="0" class="danger">Interrompre (Échap)</button></div>`
+      const wrap = $('screen-wrap')
+      // Only a finger leaves the bottom: the layout also scrolls on its own when the field grows.
+      let touched = 0
+      for (const ev of ['touchstart', 'touchmove', 'wheel']) wrap.addEventListener(ev, () => { touched = Date.now() }, { passive: true })
+      wrap.addEventListener('scroll', () => {
+        if (atBottom(wrap)) stuck = true
+        else if (Date.now() - touched < 1500) stuck = false
+      }, { passive: true })
+      new ResizeObserver(() => { if (stuck) wrap.scrollTop = wrap.scrollHeight; fitMac() }).observe(wrap)
+      $('msg').value = drafts[id] || ''
+      grow($('msg'))
+    }
+    const meta = [p?.name, STATUS[info.status], info.contextPercent != null ? `contexte ${Math.round(info.contextPercent)} %` : '', info.costUsd != null ? `${info.costUsd.toFixed(2)} $` : '']
+    setHtml($('meta'), meta.filter(Boolean).map(esc).join(' · '))
+    setHtml($('perm'), info.status === 'permission'
+      ? `<div class="card perm"><div class="msg">${esc(info.message)}</div>${info.detail ? `<div class="tool">${esc(info.detail)}</div>` : ''}${answersHtml(id)}</div>` : '')
+    $('fit').classList.toggle('on', state.fit)
+    $('screen-wrap').classList.toggle('fit', state.fit)
+    paintScreen()
+  }
+
+  function render() {
+    renderUsage()
+    if (current()) { document.body.classList.add('detail'); renderDetail(); fitMac() }
+    else {
+      document.body.classList.remove('detail')
+      shown = null
+      $('htitle').textContent = 'SlashCode'
+      renderList()
+    }
+  }
+
+  /* ---------- screen ---------- */
+  let screenBusy = false, screenAgain = false, stuck = true
+  const atBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40
+  async function refreshScreen(stick) {
+    if (stick) stuck = true
+    const id = current()
+    if (!id || !ready || !state.live[id]) return
+    if (screenBusy) { screenAgain = true; return }
+    screenBusy = true
+    try {
+      const lines = await invoke('remote:screen', id)
+      state.screen = lines
+      state.screenFor = id
+      paintScreen()
+    } catch { /* next change will retry */ }
+    screenBusy = false
+    if (screenAgain) { screenAgain = false; refreshScreen() }
+  }
+  let charW = 0
+  function columns() {
+    const wrap = $('screen-wrap')
+    if (!wrap) return 0
+    if (!charW) {
+      const probe = document.createElement('span')
+      probe.textContent = 'M'.repeat(100)
+      $('screen').after(probe)
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:11px ui-monospace,Menlo,monospace'
+      charW = probe.getBoundingClientRect().width / 100
+      probe.remove()
+    }
+    return Math.floor((wrap.clientWidth - 16) / charW)
+  }
+  /** Horizontal rules and wide gaps drawn for a wider terminal, cut to the width of the phone. */
+  function shorten(line, cols) {
+    let over = line.length - cols
+    if (over <= 0) return line
+    return line.replace(/([─━═╌▁▔_-])\1{7,}| {8,}/g, (run) => {
+      const cut = Math.min(Math.max(0, over), run.length - 3)
+      over -= cut
+      return run.slice(cut)
+    })
+  }
+  function paintScreen() {
+    const pre = $('screen'), wrap = $('screen-wrap')
+    if (!pre || state.screenFor !== current()) return
+    const cols = columns()
+    let text = (state.fit && cols ? state.screen.map((l) => shorten(l, cols)) : state.screen).join('\n')
+    // Claude keeps its prompt at the bottom of a tall terminal: on the phone, the gap would hide the conversation.
+    if (state.fit) text = text.replace(/\n(?:[ \t]*\n){3,}/g, '\n\n')
+    if (pre.__text !== text) {
+      pre.__text = text
+      pre.textContent = text
+    }
+    if (stuck) wrap.scrollTop = wrap.scrollHeight
+  }
+  /**
+   * Asks the Mac to draw this session at the width of the phone. `again`: the Mac's window may have
+   * taken the width back since, and the phone is in use now.
+   */
+  let lastFit = ''
+  function fitMac(again) {
+    const id = document.hidden ? null : current()
+    const want = id && state.fit && state.live[id] ? `${id} ${columns()}` : ''
+    if (!ready || (want === lastFit && !(again && want))) return
+    if (want && !columns()) return
+    lastFit = want
+    invoke('remote:fit', want ? id : null, want ? columns() : 0).then(() => want && setTimeout(refreshScreen, 250)).catch(() => {})
+  }
+  setInterval(() => { if (current() && !document.hidden) refreshScreen() }, 4000)
+  setInterval(() => { if (!document.hidden) probe(QUICK) }, 10000)
+
+  /* ---------- keyboard ---------- */
+  const vv = window.visualViewport
+  function place() {
+    const root = document.documentElement.style
+    const kb = Boolean(vv) && Math.abs(vv.scale - 1) < 0.05 && window.innerHeight - vv.height > 120
+    document.body.classList.toggle('kb', kb)
+    root.setProperty('--height', kb ? vv.height + 'px' : '100dvh')
+    root.setProperty('--top', kb ? vv.offsetTop + 'px' : '0px')
+  }
+  if (vv) { vv.addEventListener('resize', place); vv.addEventListener('scroll', place) }
+  function grow(t) {
+    t.style.height = 'auto'
+    t.style.height = Math.min(160, t.scrollHeight + 2) + 'px'
+  }
+
+  /* ---------- actions ---------- */
+  async function answer(id, choice) {
+    try {
+      const ok = await invoke('session:answer', id, choice)
+      toast(ok ? (choice === 'deny' ? 'Refusé' : 'Autorisé') : 'Cette demande n’est plus en attente.')
+      setTimeout(() => refreshScreen(), 300)
+    } catch (err) { toast(err.message) }
+  }
+  /** The text only leaves the field once the Mac has it. */
+  async function sendMessage() {
+    const id = current(), box = $('msg'), text = box.value.trim()
+    if (!text) return
+    $('send').disabled = true
+    try {
+      const ok = await invoke('remote:type', id, text)
+      if (!ok) throw new Error('Cette session est arrêtée.')
+      delete drafts[id]
+      if (current() === id && box.value.trim() === text) { box.value = ''; grow(box) }
+      fitMac(true)
+      setTimeout(() => refreshScreen(true), 400)
+    } catch (err) { toast(`${err.message} : message gardé.`) }
+    box.parentElement.querySelector('#send').disabled = false
+  }
+  async function resume(id) {
+    try {
+      await invoke('remote:resume', id, { wait: SLOW })
+      toast('Session relancée sur le Mac')
+      location.hash = `#s=${id}`
+    } catch (err) { toast(err.message) }
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-answer],[data-open],[data-resume],[data-key],#send,#fit,#retry,#back,#fab,[data-close],[data-start]')
+    if (!b) return
+    if (b.dataset.answer) { e.stopPropagation(); return answer(b.dataset.id, b.dataset.answer) }
+    if (b.dataset.resume) return resume(b.dataset.resume)
+    if (b.dataset.open) { location.hash = `#s=${b.dataset.open}`; return }
+    if (b.dataset.key !== undefined) {
+      if (!send('session:write', current(), KEYS[Number(b.dataset.key)][1])) return
+      fitMac(true)
+      setTimeout(() => refreshScreen(), 250)
+      return
+    }
+    if (b.id === 'send') return sendMessage()
+    if (b.id === 'retry') return connect()
+    if (b.id === 'fit') {
+      state.fit = !state.fit
+      localStorage.setItem('fit', state.fit ? '1' : '0')
+      toast(state.fit ? 'Adapté à l’écran de l’iPhone' : 'Même largeur que sur le Mac')
+      stuck = true
+      return render()
+    }
+    if (b.id === 'back') { history.length > 1 ? history.back() : (location.hash = ''); return }
+    if (b.id === 'fab') return openSheet()
+    if (b.dataset.close !== undefined) return closeSheet()
+    if (b.dataset.start !== undefined) return startSession()
+  })
+  document.addEventListener('input', (e) => {
+    if (e.target.tagName !== 'TEXTAREA') return
+    if (e.target.id === 'msg') drafts[current()] = e.target.value
+    grow(e.target)
+  })
+  document.addEventListener('focusin', (e) => { if (e.target.id === 'msg') fitMac(true) })
+  // The keys and Envoyer leave the keyboard open.
+  document.addEventListener('mousedown', (e) => { if (e.target.closest('#tools,#send')) e.preventDefault() })
+  $('sheet-bg').addEventListener('click', (e) => { if (e.target.id === 'sheet-bg') closeSheet() })
+
+  /* ---------- new session ---------- */
+  function openSheet() {
+    const projects = (state.data?.projects || []).filter((p) => !p.archived).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
+    if (!projects.length) return toast('Aucun projet sur le Mac.')
+    $('sheet').innerHTML = `<h3>Nouvelle session</h3>
+      <select id="new-project">${projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+      <textarea id="new-prompt" placeholder="Ce que Claude doit faire…"></textarea>
+      <div class="row-actions"><button data-close>Annuler</button><button class="go" data-start>Lancer</button></div>`
+    $('sheet-bg').classList.add('open')
+    setTimeout(() => $('new-prompt').focus(), 50)
+  }
+  function closeSheet() { $('sheet-bg').classList.remove('open') }
+  async function startSession() {
+    const projectId = $('new-project').value
+    const prompt = $('new-prompt').value.trim()
+    if (!prompt) return toast('Écris ce que Claude doit faire.')
+    try {
+      const r = await invoke('remote:start', projectId, prompt, { wait: SLOW })
+      closeSheet()
+      toast('Session lancée sur le Mac')
+      if (r && r.sessionId) location.hash = `#s=${r.sessionId}`
+    } catch (err) { toast(err.message) }
+  }
+
+  window.addEventListener('hashchange', () => { state.screen = []; state.screenFor = null; render(); window.scrollTo(0, 0); refreshScreen(true) })
+  document.addEventListener('visibilitychange', () => {
+    fitMac()
+    if (document.hidden) return
+    probe(3000)
+    if (ready) load()
+  })
+  window.addEventListener('pageshow', (e) => { if (e.persisted) probe(3000) })
+  window.addEventListener('online', connect)
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/m' }).catch(() => {})
+  render()
+  connect()
+  showNet()
+})()
+</script>
+</body>
+</html>

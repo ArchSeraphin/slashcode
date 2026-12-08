@@ -6,10 +6,13 @@ import {
   getState,
   gotoSession,
   goHome,
+  isRemote,
   newSession,
   onDictationEvent,
   openGithub,
   openSessionsOf,
+  setAssistant,
+  setData,
   setSplit,
   setGithub,
   setLive,
@@ -28,6 +31,9 @@ import { useMenu, type MenuItem } from './components/Menu'
 import { ProjectView } from './components/ProjectView'
 import { Sidebar } from './components/Sidebar'
 import { Taskbar } from './components/Taskbar'
+import { Assistant } from './components/Assistant'
+import { onAssistantCall, onAssistantEvent } from './assistant'
+import { applyTerminalSettings } from './terminals'
 
 function activeSessionId(): string | null {
   const pid = currentProjectId()
@@ -97,6 +103,7 @@ export function App() {
   const projectName = useStore((s) => s.data!.projects.find((p) => p.id === s.ui.projectId)?.name)
   const split = useStore((s) => s.data!.projects.find((p) => p.id === s.ui.projectId)?.split)
   const appearance = useStore((s) => s.data!.settings.appearance)
+  const assistantOn = useStore((s) => s.data!.settings.assistant)
   const menu = useMenu()
   const bar = useRef<HTMLDivElement>(null)
 
@@ -106,6 +113,10 @@ export function App() {
     const apply = () => {
       const dark = appearance === 'dark' || (appearance === 'system' && mq.matches)
       document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      if (dark === getState().ui.dark) return
+      setUI({ dark })
+      // The consoles follow the windows unless a palette was picked for them.
+      requestAnimationFrame(applyTerminalSettings)
     }
     apply()
     if (appearance !== 'system') return
@@ -122,7 +133,8 @@ export function App() {
     const offs = [
       api.onUpdate((info) => {
         setLive(info)
-        if (info.status === 'working') {
+        // The Mac's own window keeps this up to date for every window.
+        if (info.status === 'working' && !isRemote) {
           updateData((d) => ({
             ...d,
             sessions: d.sessions.map((s) => (s.id === info.id ? { ...s, lastActiveAt: Date.now() } : s))
@@ -130,6 +142,7 @@ export function App() {
         }
       }),
       api.onUsage(setUsage),
+      api.onDataChanged(setData),
       api.onTitle((id, title) => {
         // Claude's own title only replaces the generic "Session n" names.
         const rec = getState().data?.sessions.find((s) => s.id === id)
@@ -172,6 +185,8 @@ export function App() {
         if (st.data.settings.notifySound) chime(ok ? 'done' : 'warning')
       }),
       api.onDictation(onDictationEvent),
+      api.onAssistant(onAssistantEvent),
+      api.onAssistantCall(onAssistantCall),
       api.onMenu(runMenu),
       api.onMaximized((maximized) => setUI({ maximized })),
       api.onFocus((focused) => setUI({ focused }))
@@ -213,12 +228,8 @@ export function App() {
       { label: 'Tâches & notes', shortcut: '⌘J', checked: ui.sideOpen, onClick: () => runMenu('toggle-side') },
       {
         label: 'Mode sombre',
-        checked: document.documentElement.dataset.theme === 'dark',
-        onClick: () =>
-          updateData((d) => ({
-            ...d,
-            settings: { ...d.settings, appearance: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' }
-          }))
+        checked: ui.dark,
+        onClick: () => updateData((d) => ({ ...d, settings: { ...d.settings, appearance: ui.dark ? 'light' : 'dark' } }))
       },
       { sep: true },
       { label: 'Session précédente', shortcut: '⌘⇧[', onClick: () => cycle(-1) },
@@ -235,7 +246,17 @@ export function App() {
       }))
     ],
     Outils: [{ label: 'Paramètres…', shortcut: '⌘,', icon: <Icon name="gear" />, onClick: () => runMenu('settings') }],
-    '?': [{ label: 'Aide et raccourcis', icon: <Icon name="help" />, onClick: () => setUI({ dialog: { kind: 'shortcuts' } }) }]
+    '?': [
+      { label: 'Aide et raccourcis', icon: <Icon name="help" />, onClick: () => setUI({ dialog: { kind: 'shortcuts' } }) },
+      {
+        label: 'Slashy, l’assistant',
+        checked: assistantOn,
+        onClick: () => {
+          updateData((d) => ({ ...d, settings: { ...d.settings, assistant: !assistantOn } }))
+          setAssistant({ open: !assistantOn })
+        }
+      }
+    ]
   }
 
   const title = ui.view === 'project' && projectName ? `${projectName} - SlashCode` : 'Poste de travail - SlashCode'
@@ -300,6 +321,7 @@ export function App() {
         </div>
       </div>
       <Taskbar />
+      <Assistant />
       <Dialogs />
       {menu.node}
     </div>

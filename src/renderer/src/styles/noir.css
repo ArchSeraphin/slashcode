@@ -682,3 +682,53 @@
     color: #fff;
   }
 }
+
+/* ---------- Slashy (Royale Noir) ---------- */
+:root[data-theme='dark'] {
+  .slashy-alert {
+    border-color: #8a8660;
+    background: #33321f;
+    color: #ff7a6a;
+  }
+  .buddy-balloon {
+    border-color: #8a8660;
+    background: #33321f;
+    box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.7);
+  }
+  .buddy-balloon::after {
+    border-top-color: #8a8660;
+  }
+  .buddy-balloon::before {
+    border-top-color: #33321f;
+  }
+  .buddy-balloon.below::after {
+    border-top-color: transparent;
+    border-bottom-color: #8a8660;
+  }
+  .buddy-balloon.below::before {
+    border-top-color: transparent;
+    border-bottom-color: #33321f;
+  }
+  .buddy-balloon .bb-btn:hover,
+  .bb-option:hover {
+    border-color: #6d6a4a;
+    background: #403f29;
+  }
+  .bb-user {
+    border-color: #6d6a4a;
+    background: #26261a;
+  }
+  .bb-action,
+  .bb-thinking {
+    color: #b7b392;
+  }
+  .bb-notice {
+    color: #f0c27b;
+  }
+  .bb-error {
+    color: var(--error);
+  }
+  .bb-input {
+    border-top-color: #4d4b33;
+  }
+}

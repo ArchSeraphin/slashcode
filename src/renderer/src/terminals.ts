@@ -3,7 +3,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import '@xterm/xterm/css/xterm.css'
-import { api, getState, pendingLaunches, setLive, setRefocus } from './store'
+import { api, consoleTheme, getState, pendingLaunches, setLive, setRefocus } from './store'
 
 interface Entry {
   term: Terminal
@@ -86,7 +86,7 @@ export function ensureTerminal(id: string): Entry {
     allowProposedApi: true,
     macOptionIsMeta: false,
     macOptionClickForcesSelection: true,
-    theme: THEMES[s.consoleTheme]
+    theme: THEMES[consoleTheme()]
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
@@ -144,21 +144,44 @@ export function focusTerminal(id: string): void {
   entries.get(id)?.term.focus()
 }
 
-/** Starts the pty for a session once its terminal is on screen. */
+/**
+ * Starts the pty for a session once its terminal is on screen. A background launch
+ * (from the assistant) does not wait: off screen, it starts at a default size and
+ * fits once shown.
+ */
 export async function tryLaunch(id: string): Promise<void> {
   const opts = pendingLaunches.get(id)
   const e = entries.get(id)
   if (!opts || !e || !e.opened) return
-  if (!fitTerminal(id)) return
+  if (!fitTerminal(id)) {
+    if (!opts.background) return
+    e.term.resize(120, 36)
+  }
   pendingLaunches.delete(id)
   e.term.reset()
   try {
     const info = await api.spawn({ ...opts, id, cols: e.term.cols, rows: e.term.rows })
     setLive(info)
-    e.term.focus()
+    if (!opts.background) e.term.focus()
   } catch (err) {
     e.term.write(`\r\n\x1b[31mImpossible de lancer Claude : ${(err as Error).message}\x1b[0m\r\n`)
   }
+}
+
+/**
+ * Launches on the next frame, or after a short delay when there is none: a hidden,
+ * minimized or covered window gets no frames, and the phone still waits for its session.
+ */
+export function launchSoon(id: string): void {
+  let done = false
+  const run = () => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+    void tryLaunch(id)
+  }
+  const timer = setTimeout(run, 100)
+  requestAnimationFrame(run)
 }
 
 export function disposeTerminal(id: string): void {
@@ -173,7 +196,7 @@ export function applyTerminalSettings(): void {
   const s = settings()
   for (const [id, e] of entries) {
     e.term.options.fontSize = s.fontSize
-    e.term.options.theme = THEMES[s.consoleTheme]
+    e.term.options.theme = THEMES[consoleTheme()]
     fitTerminal(id)
   }
 }
