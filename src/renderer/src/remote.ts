@@ -130,6 +130,8 @@ export function remoteTransport(): Transport {
   return {
     invoke(channel, ...args) {
       if (LOCAL_CHANNELS.has(channel)) return local ? local.invoke(channel, ...args) : browserInvoke(channel, args)
+      // Paths in a terminal point to the far Mac's files: no links to them here.
+      if (channel === 'fs:existing') return Promise.resolve((args[0] as unknown[]).map(() => -1))
       if (channel === 'dialog:folder') {
         alert('Le choix d’un dossier se fait sur le Mac qui fait tourner les sessions. D’ici, utilise « Importer depuis Claude ».')
         return Promise.resolve([])
@@ -148,7 +150,7 @@ export function remoteTransport(): Transport {
         return
       }
       // Finder and the other apps would open on the far Mac, where nobody sees them.
-      if (channel === 'open:finder' || channel === 'open:app') return
+      if (channel === 'open:finder' || channel === 'open:app' || channel === 'open:path') return
       post({ t: 'send', ch: channel, args })
     },
     on(channel, cb) {

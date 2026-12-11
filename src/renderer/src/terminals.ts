@@ -3,6 +3,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import '@xterm/xterm/css/xterm.css'
+import { cleanPath, fileLinkProvider } from './fileLinks'
 import { api, consoleTheme, getState, pendingLaunches, setLive, setRefocus } from './store'
 
 interface Entry {
@@ -86,11 +87,24 @@ export function ensureTerminal(id: string): Entry {
     allowProposedApi: true,
     macOptionIsMeta: false,
     macOptionClickForcesSelection: true,
-    theme: THEMES[consoleTheme()]
+    theme: THEMES[consoleTheme()],
+    // OSC 8 hyperlinks (Claude's session links, for one): without this, xterm asks
+    // "This link could potentially be dangerous" and opens a blank window that never
+    // reaches the browser. Web links go to the browser, file:// links to the file.
+    linkHandler: {
+      allowNonHttpProtocols: true,
+      activate: (e, uri) => {
+        if (/^https?:\/\//i.test(uri)) api.openUrl(uri)
+        else if (/^file:\/\//i.test(uri)) api.openPath(cleanPath(uri), e.metaKey)
+      }
+    }
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.loadAddon(new WebLinksAddon((_e, url) => api.openUrl(url)))
+  term.registerLinkProvider(
+    fileLinkProvider(term, { existing: (groups) => api.existingPaths(groups), open: (p, reveal) => api.openPath(p, reveal) })
+  )
   const unicode = new Unicode11Addon()
   term.loadAddon(unicode)
   term.unicode.activeVersion = '11'

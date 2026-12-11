@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMo
 import { execFile } from 'child_process'
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
-import { join } from 'path'
+import { extname, join } from 'path'
 import { newToken, Store } from './store'
 import { SessionManager } from './sessions'
 import { Dictation } from './dictation'
@@ -452,7 +452,7 @@ type Handler = (ctx: Ctx, ...args: any[]) => unknown
 const invokers = new Map<string, Handler>()
 const listeners = new Map<string, Handler>()
 // Only this Mac's window may use these: they act on its screen, or answer the assistant.
-const MAC_ONLY = new Set(['dialog:folder', 'open:finder', 'open:app', 'assistant:reply', 'open:url'])
+const MAC_ONLY = new Set(['dialog:folder', 'open:finder', 'open:app', 'assistant:reply', 'open:url', 'open:path', 'fs:existing'])
 
 function handle(channel: string, fn: Handler): void {
   invokers.set(channel, fn)
@@ -462,6 +462,47 @@ function handle(channel: string, fn: Handler): void {
 function listen(channel: string, fn: Handler): void {
   listeners.set(channel, fn)
   ipcMain.on(channel, (_e, ...args) => fn({ remote: null }, ...args))
+}
+
+/** A path from a terminal, with ~ expanded; null when it is not absolute. */
+function localPath(p: unknown): string | null {
+  if (typeof p !== 'string' || p.length > 4096) return null
+  const full = p.startsWith('~/') ? join(homedir(), p.slice(2)) : p
+  return full.startsWith('/') ? full : null
+}
+
+/** For each group of forms of a path in a terminal, the index of the first one that exists, or -1. */
+function existingForms(groups: unknown): number[] {
+  if (!Array.isArray(groups)) return []
+  return groups.slice(0, 50).map((forms) => {
+    if (!Array.isArray(forms)) return -1
+    return forms.slice(0, 20).findIndex((f) => {
+      const p = localPath(f)
+      return p !== null && existsSync(p)
+    })
+  })
+}
+
+// Files that would run something when opened: they are shown in the Finder instead.
+const RUNNABLE = new Set([
+  '.app', '.command', '.sh', '.zsh', '.bash', '.tool', '.terminal', '.pkg', '.mpkg', '.scpt', '.scptd',
+  '.applescript', '.workflow', '.action', '.jar', '.webloc', '.inetloc', '.fileloc', '.url', '.prefpane',
+  '.dylib', '.kext', '.plugin', '.bundle', '.osax', '.mobileconfig', '.saver', '.qlgenerator'
+])
+
+/** Opens a path clicked in a terminal: a file with its app, a folder in the Finder. */
+function openPath(raw: unknown, reveal: unknown): void {
+  const p = localPath(raw)
+  if (!p || !existsSync(p)) return
+  let runnable = RUNNABLE.has(extname(p).toLowerCase())
+  try {
+    const st = statSync(p)
+    if (st.isFile() && st.mode & 0o111) runnable = true
+  } catch {
+    return
+  }
+  if (reveal === true || runnable) shell.showItemInFolder(p)
+  else void shell.openPath(p)
 }
 
 const remoteKeys = (s: Settings) => [s.remoteEnabled, s.remotePort, s.remoteToken, s.remoteUrl].join('|')
@@ -631,6 +672,8 @@ function registerIpc(): void {
   })
   handle('fs:exists', (_c, path: string) => existsSync(path))
   listen('open:finder', (_c, path: string) => shell.openPath(path))
+  handle('fs:existing', (_c, groups: unknown) => existingForms(groups))
+  listen('open:path', (_c, path: string, reveal: boolean) => openPath(path, reveal))
   listen('open:app', (_c, appName: string, path: string) => {
     execFile('open', ['-a', appName, path], (err) => {
       if (err) dialog.showErrorBox('Ouverture impossible', `${appName} n'a pas pu ouvrir ce dossier.`)

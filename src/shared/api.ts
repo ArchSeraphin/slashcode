@@ -131,6 +131,8 @@ export function makeApi(t: Transport, pathForFile: (file: File) => string) {
     openFinder: send<[string]>('open:finder'),
     openApp: send<[string, string]>('open:app'),
     openUrl: send<[string]>('open:url'),
+    existingPaths: invoke<number[], [string[][]]>('fs:existing'),
+    openPath: send<[string, boolean]>('open:path'),
     openNotificationSettings: send('open:notification-settings'),
     testNotify: invoke<NotifyTestResult, [boolean]>('notify:test'),
 
